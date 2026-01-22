@@ -1,0 +1,28 @@
+{
+  "id": "string",
+  "type": "oshi",
+  "color": "white|green|red|blue|purple|yellow|neutral",
+  "life": 0,
+  "skill_powers": {
+    "oshi": 0,
+    "sp": 0
+  },
+  "en": {
+    "name": "string",
+    "cardset": [
+      "string"
+    ],
+    "rarities": ["string"],
+    "skills": {
+      "oshi": {
+        "name": "string",
+        "effect": "string"
+      },
+      "sp": {
+        "name": "string",
+        "effect": "string"
+      }
+    }
+  },
+  "jp": {}
+}

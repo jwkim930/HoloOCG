@@ -1,0 +1,15 @@
+{
+  "id": "string",
+  "type": "support",
+  "subtype": "staff|item|event|tool|mascot|fan",
+  "limited": false,
+  "en": {
+    "name": "string",
+    "cardset": [
+      "string"
+    ],
+    "rarities": ["string"],
+    "effect": "string"
+  },
+  "jp": {}
+}
