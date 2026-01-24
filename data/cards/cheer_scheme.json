@@ -1,0 +1,14 @@
+{
+  "id": "string",
+  "type": "cheer",
+  "color": "white|green|red|blue|purple|yellow|neutral",
+  "en": {
+    "name": "string",
+    "cardset": [
+      "string"
+    ],
+    "rarities": ["string"],
+    "effect": "string"
+  },
+  "jp": {}
+}
