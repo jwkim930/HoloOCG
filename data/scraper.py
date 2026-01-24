@@ -6,11 +6,14 @@ import warnings
 from bs4 import BeautifulSoup
 
 link = "https://en.hololive-official-cardgame.com/cardlist/?id=580&keyword=&attribute%5B0%5D=all&expansion_name=hBP03&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
-language = "en"
 mode = "oshi"
 
 EN_ROOT = "https://en.hololive-official-cardgame.com"
 JP_ROOT = "https://hololive-official-cardgame.com"
+if EN_ROOT in link:
+    language = "en"
+else:
+    language = "jp"
 
 page = requests.get(link)
 soup = BeautifulSoup(page.content, 'html.parser')
