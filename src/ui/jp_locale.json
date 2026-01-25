@@ -1,0 +1,17 @@
+{
+    "window_title": "Hololive Official Card Game",
+    "select_card": "カードを選択して情報を見られます",
+    "hand_empty": "手札がありません",
+    "baton": "バトンタッチ:",
+    "limited": "LIMITED",
+    "type_oshi": "推しホロメン",
+    "type_holomem": "ホロメン",
+    "type_support": "サポート",
+    "type_cheer": "エール",
+    "subtype_staff": "スタッフ",
+    "subtype_item": "アイテム",
+    "subtype_event": "イベント",
+    "subtype_tool": "ツール",
+    "subtype_mascot": "マスコット",
+    "subtype_fan": "ファン"
+}

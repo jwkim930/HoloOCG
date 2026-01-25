@@ -1,0 +1,17 @@
+{
+    "window_title": "Hololive Official Card Game",
+    "select_card": "Select a card to view information",
+    "hand_empty": "Hand is empty",
+    "baton": "Baton Pass:",
+    "limited": "LIMITED",
+    "type_oshi": "Oshi",
+    "type_holomem": "Holomem",
+    "type_support": "Support",
+    "type_cheer": "Cheer",
+    "subtype_staff": "Staff",
+    "subtype_item": "Item",
+    "subtype_event": "Event",
+    "subtype_tool": "Tool",
+    "subtype_mascot": "Mascot",
+    "subtype_fan": "Fan"
+}

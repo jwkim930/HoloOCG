@@ -1,40 +1,699 @@
-import pygame
+import json
 import os
+from typing import Optional
+
+import pygame
 
 from definitions import ROOT_DIR
+from src.backend.cards import Card
+
 
 class GameDisplay:
-    def __init__(self, width: int, height: int, lang: str, fps: int):
-        if width < 1280 or height < 720:
-            raise ValueError(f"size ({width}, {height}) is below minimum")
+    # layout constants
+    WINDOW_SIZE_X = 1280
+    WINDOW_SIZE_Y = 720
+    BOARD_WIDTH = 720
+    HAND_HEIGHT = 150
+    HAND_CARD_WIDTH = 93
+    HAND_PADDING = 10
+    INFO_CARD_WIDTH = 160
+    INFO_CARD_HEIGHT = 224
+
+    def __init__(self, lang: str, fps: int):
         lang = lang.upper()
         if lang not in ["EN", "JP"]:
             raise ValueError(f"invalid language: {lang}")
-        if fps > 0:
-            raise ValueError("negative fps")
-        self.width = width
-        self.height = height
+        if fps <= 0:
+            raise ValueError("nonpositive fps")
+        self.width = self.WINDOW_SIZE_X
+        self.height = self.WINDOW_SIZE_Y
         self.lang = lang
         self.fps = fps
 
-    def reset_screen(self):
+        # load locale
+        locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{lang.lower()}_locale.json")
+        with open(locale_path, 'r', encoding='utf-8') as f:
+            self._locale: dict[str, str] = json.load(f)
+
+        # state
+        self.hand_cards: list[Card] = []
+        self.selected_card: Optional[Card] = None
+        self._show_enlarged_card: bool = False
+
+        # calculated dimensions
+        self.panel_width = self.width - self.BOARD_WIDTH
+        self.info_panel_height = self.height - self.HAND_HEIGHT
+
+        # cached surfaces (loaded once)
+        self._board_image: Optional[pygame.Surface] = None
+        self._card_image_cache: dict[str, pygame.Surface] = {}
+        self._font: Optional[pygame.font.Font] = None
+        self._small_font: Optional[pygame.font.Font] = None
+
+    def _t(self, key: str, **kwargs) -> str:
+        """Get localized text with optional format arguments."""
+        text = self._locale.get(key, key)
+        if kwargs:
+            text = text.format(**kwargs)
+        return text
+
+    def _load_assets(self):
+        """Load images and fonts once."""
+        # load board image
+        board_path = os.path.join(ROOT_DIR, "data", "other_images", f"{self.lang}_board.jpg")
+        self._board_image = pygame.image.load(board_path).convert_alpha()
+
+        # initialize fonts - meiryo supports both Japanese and English characters
+        pygame.font.init()
+        self._font_name = "Meiryo"
+        self._font_size = 40
+        self._small_font_size = 28
+        self._font = pygame.font.SysFont(self._font_name, self._font_size)
+        self._small_font = pygame.font.SysFont(self._font_name, self._small_font_size)
+
+    def _render_text_fit(self, text: str, max_width: int, color: tuple, use_small: bool = True) -> pygame.Surface:
+        """Render text, shrinking font size if needed to fit within max_width."""
+        base_size = self._small_font_size if use_small else self._font_size
+        font = self._small_font if use_small else self._font
+
+        surface = font.render(text, True, color)
+        if surface.get_width() <= max_width:
+            return surface
+
+        # shrink font until it fits
+        for size in range(base_size - 2, 10, -2):
+            font = pygame.font.SysFont(self._font_name, size)
+            surface = font.render(text, True, color)
+            if surface.get_width() <= max_width:
+                return surface
+
+        return surface
+
+    def _split_text_for_wrap(self, text: str) -> list[str]:
+        """Split text into wrappable units (words for English, characters for Japanese)."""
+        units = []
+        current_word = []
+
+        for char in text:
+            # check if character is CJK (Japanese/Chinese/Korean)
+            if '\u4e00' <= char <= '\u9fff' or \
+               '\u3040' <= char <= '\u309f' or \
+               '\u30a0' <= char <= '\u30ff' or \
+               '\uff00' <= char <= '\uffef':
+                # CJK character - flush current word and add char separately
+                if current_word:
+                    units.append(''.join(current_word))
+                    current_word = []
+                units.append(char)
+            elif char == ' ':
+                # space - flush current word
+                if current_word:
+                    units.append(''.join(current_word))
+                    current_word = []
+                units.append(' ')
+            else:
+                # regular character - add to current word
+                current_word.append(char)
+
+        if current_word:
+            units.append(''.join(current_word))
+
+        return units
+
+    def _calc_wrapped_height(self, text: str, max_width: int, font_size: int) -> int:
+        """Calculate the height needed for wrapped text at a given font size."""
+        font = pygame.font.SysFont(self._font_name, font_size)
+        line_height = font.get_linesize()
+
+        units = self._split_text_for_wrap(text)
+        num_lines = 1
+        current_line = ""
+
+        for unit in units:
+            test_line = current_line + unit
+            test_width = font.size(test_line)[0]
+            if test_width <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    num_lines += 1
+                current_line = unit.lstrip()  # remove leading space on new line
+
+        return num_lines * line_height
+
+    def _find_consistent_font_size(self, texts: list[str], max_width: int, max_height: int,
+                                    header_count: int = 0, header_height: int = 45,
+                                    spacing: int = 10) -> int:
+        """Find the largest font size that fits all texts within max_height.
+
+        Args:
+            texts: list of effect/skill texts to display
+            max_width: maximum width for text
+            max_height: maximum total height available
+            header_count: number of headers (art/skill names) that take fixed space
+            header_height: height per header
+            spacing: spacing between sections
+        """
+        base_size = self._small_font_size
+        min_size = 12
+
+        # height used by headers and spacing
+        fixed_height = header_count * header_height + (len(texts) - 1) * spacing
+
+        for font_size in range(base_size, min_size - 1, -2):
+            total_text_height = sum(self._calc_wrapped_height(t, max_width, font_size) for t in texts if t)
+            if fixed_height + total_text_height <= max_height:
+                return font_size
+
+        return min_size
+
+    def _render_text_wrapped(self, text: str, max_width: int, color: tuple,
+                              use_small: bool = True, max_height: int = 0,
+                              font_size: int = 0) -> tuple[list[pygame.Surface], int]:
+        """Render text wrapped to multiple lines, shrinking font if needed.
+
+        Returns a tuple of (list of line surfaces, line height).
+        If font_size is specified, uses that size directly without auto-shrinking.
+        """
+        if font_size > 0:
+            # use specified font size
+            font = pygame.font.SysFont(self._font_name, font_size)
+            line_height = font.get_linesize()
+
+            units = self._split_text_for_wrap(text)
+            lines = []
+            current_line = ""
+
+            for unit in units:
+                test_line = current_line + unit
+                test_surface = font.render(test_line, True, color)
+                if test_surface.get_width() <= max_width:
+                    current_line = test_line
+                else:
+                    if current_line:
+                        lines.append(font.render(current_line.strip(), True, color))
+                    current_line = unit.lstrip()
+
+            if current_line:
+                lines.append(font.render(current_line.strip(), True, color))
+
+            return lines, line_height
+
+        # auto-shrink mode
+        base_size = self._small_font_size if use_small else self._font_size
+        min_size = 12
+
+        for size in range(base_size, min_size - 1, -2):
+            font = pygame.font.SysFont(self._font_name, size)
+            line_height = font.get_linesize()
+
+            units = self._split_text_for_wrap(text)
+            lines = []
+            current_line = ""
+
+            for unit in units:
+                test_line = current_line + unit
+                test_surface = font.render(test_line, True, color)
+                if test_surface.get_width() <= max_width:
+                    current_line = test_line
+                else:
+                    if current_line:
+                        lines.append(font.render(current_line.strip(), True, color))
+                    current_line = unit.lstrip()
+
+            if current_line:
+                lines.append(font.render(current_line.strip(), True, color))
+
+            total_height = len(lines) * line_height
+            if max_height <= 0 or total_height <= max_height:
+                return lines, line_height
+
+        return lines, line_height
+
+    def _get_card_image(self, card: Card, width: int, height: int) -> Optional[pygame.Surface]:
+        """Load and cache a scaled card image."""
+        card_id = card.data.get("id", "")
+        cache_key = f"{card_id}_{width}_{height}"
+
+        if cache_key in self._card_image_cache:
+            return self._card_image_cache[cache_key]
+
+        # try to find the card image, fall back to other language if not found
+        langs_to_try = [self.lang.lower(), "en" if self.lang.upper() == "JP" else "jp"]
+        for lang in langs_to_try:
+            img_dir = os.path.join(ROOT_DIR, "data", "card_images", lang)
+            if os.path.exists(img_dir):
+                for filename in os.listdir(img_dir):
+                    if card_id in filename and filename.endswith(".png"):
+                        img_path = os.path.join(img_dir, filename)
+                        img = pygame.image.load(img_path).convert_alpha()
+                        scaled = pygame.transform.scale(img, (width, height))
+                        self._card_image_cache[cache_key] = scaled
+                        return scaled
+
+        return None
+
+    def _draw_board(self, screen: pygame.Surface):
+        """Draw the game board on the left side."""
+        board_half_height = self.height // 2
+        scaled_board = pygame.transform.scale(self._board_image, (self.BOARD_WIDTH, board_half_height))
+
+        # opponent board (flipped)
+        flipped_board = pygame.transform.flip(scaled_board, True, True)
+        screen.blit(flipped_board, (0, 0))
+
+        # player board
+        screen.blit(scaled_board, (0, board_half_height))
+
+    def _draw_info_panel(self, screen: pygame.Surface):
+        """Draw the info panel showing selected card details."""
+        panel_x = self.BOARD_WIDTH
+        panel_rect = pygame.Rect(panel_x, 0, self.panel_width, self.info_panel_height)
+
+        # background
+        pygame.draw.rect(screen, (240, 240, 240), panel_rect)
+        pygame.draw.rect(screen, (200, 200, 200), panel_rect, 2)
+
+        if self.selected_card is None:
+            # no card selected
+            text = self._render_text_fit(self._t("select_card"), self.panel_width - 20, (128, 128, 128), use_small=False)
+            text_rect = text.get_rect(center=(panel_x + self.panel_width // 2, self.info_panel_height // 2))
+            screen.blit(text, text_rect)
+            return
+
+        data = self.selected_card.data
+        lang_data = data.get(self.lang.lower(), data.get("en", {}))
+        y_offset = 10
+
+        # card image
+        card_img = self._get_card_image(self.selected_card, self.INFO_CARD_WIDTH, self.INFO_CARD_HEIGHT)
+        self._info_card_rect = pygame.Rect(panel_x + 10, y_offset, self.INFO_CARD_WIDTH, self.INFO_CARD_HEIGHT)
+        if card_img:
+            screen.blit(card_img, self._info_card_rect.topleft)
+        else:
+            # placeholder rectangle
+            pygame.draw.rect(screen, (180, 180, 200), self._info_card_rect)
+            pygame.draw.rect(screen, (100, 100, 120), self._info_card_rect, 2)
+        info_x = panel_x + self.INFO_CARD_WIDTH + 20
+        text_max_width = self.panel_width - self.INFO_CARD_WIDTH - 30
+
+        # card name (colored by card color)
+        color = data.get("color", "")
+        color_rgb_map = {
+            "white": (180, 180, 180),
+            "green": (0, 140, 0),
+            "red": (180, 0, 0),
+            "blue": (0, 60, 180),
+            "purple": (120, 0, 160),
+            "yellow": (180, 160, 0),
+            "neutral": (80, 80, 80),
+        }
+        name_color = color_rgb_map.get(color, (0, 0, 0))
+        name = lang_data.get("name", "Unknown")
+        name_text = self._render_text_fit(name, text_max_width, name_color, use_small=False)
+        screen.blit(name_text, (info_x, y_offset))
+        y_offset += 50
+
+        # card type
+        card_type_key = data.get("type", "")
+        card_type = self._t(f"type_{card_type_key}") if card_type_key else ""
+        type_text = self._render_text_fit(card_type, text_max_width, (80, 80, 80))
+        screen.blit(type_text, (info_x, y_offset))
+        y_offset += 40
+
+        # type-specific info (side panel area)
+        if data.get("type") == "holomem":
+            hp = data.get("hp", 0)
+            level = data.get("level", "")
+            hp_text = self._render_text_fit(f"HP: {hp}  |  {level.capitalize()}", text_max_width, (0, 0, 0))
+            screen.blit(hp_text, (info_x, y_offset))
+            y_offset += 40
+
+            # baton cost
+            baton = data.get("baton", {})
+            if baton:
+                baton_label = self._small_font.render(self._t("baton"), True, (80, 80, 80))
+                screen.blit(baton_label, (info_x, y_offset))
+                circle_x = info_x + baton_label.get_width() + 10
+                circle_y = y_offset + baton_label.get_height() // 2
+                circle_radius = 8
+                circle_spacing = 20
+                for color_name, count in baton.items():
+                    rgb = color_rgb_map.get(color_name, (140, 140, 140))
+                    for _ in range(count):
+                        pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
+                        pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
+                        circle_x += circle_spacing
+                y_offset += 35
+
+            # tags (wrapped if too long)
+            tags = [f"#{tag}" for tag in lang_data.get("tags", [])]
+            if tags:
+                tag_lines, tag_line_height = self._render_text_wrapped(
+                    ', '.join(tags), text_max_width, (100, 100, 100))
+                for line_surface in tag_lines:
+                    screen.blit(line_surface, (info_x, y_offset))
+                    y_offset += tag_line_height
+
+        elif data.get("type") == "oshi":
+            life = data.get("life", 0)
+            life_text = self._render_text_fit(f"LIFE: {life}", text_max_width, (0, 0, 0))
+            screen.blit(life_text, (info_x, y_offset))
+            y_offset += 40
+
+        elif data.get("type") == "support":
+            subtype_key = data.get("subtype", "")
+            subtype = self._t(f"subtype_{subtype_key}") if subtype_key else ""
+            limited = self._t("limited") if data.get("limited") else ""
+            sub_text = self._render_text_fit(f"{subtype} {limited}".strip(), text_max_width, (80, 80, 80))
+            screen.blit(sub_text, (info_x, y_offset))
+            y_offset += 40
+
+        # below card image area - arts, skills, or effects
+        y_offset = max(y_offset, self.INFO_CARD_HEIGHT + 20)
+        full_width = self.panel_width - 20
+
+        if data.get("type") == "holomem":
+            # collect arts, keywords, and extra
+            arts = data.get("arts", [])
+            lang_arts = lang_data.get("arts", [])
+            keywords = lang_data.get("keywords", [])
+            extra = lang_data.get("extra", "")
+
+            # collect all header texts to find consistent header font size
+            all_headers = []
+            for kw in keywords:
+                all_headers.append(f"[{kw.get('type', '').capitalize()}] {kw.get('name', '')}")
+            for i, art in enumerate(arts):
+                art_name = lang_arts[i].get("name", f"Art {i+1}") if i < len(lang_arts) else f"Art {i+1}"
+                damage = str(art.get("damage", 0))
+                if art.get("bonus", False):
+                    damage += '+'
+                all_headers.append(f"{art_name}: {damage}")
+            if extra:
+                all_headers.append("[Extra]")
+
+            # find header font size that fits all headers
+            header_font_size = self._font_size
+            for header in all_headers:
+                test_surface = self._font.render(header, True, (0, 0, 0))
+                if test_surface.get_width() > full_width:
+                    # need to shrink - find size that fits the longest header
+                    for size in range(self._font_size - 2, 16, -2):
+                        font = pygame.font.SysFont(self._font_name, size)
+                        if all(font.size(h)[0] <= full_width for h in all_headers):
+                            header_font_size = size
+                            break
+                    break
+            header_font = pygame.font.SysFont(self._font_name, header_font_size)
+
+            # collect all effect texts to find consistent effect font size
+            all_effects = []
+            all_effects.extend(kw.get("effect", "") for kw in keywords)
+            all_effects.extend(lang_arts[i].get("effect", "") if i < len(lang_arts) else "" for i in range(len(arts)))
+            if extra:
+                all_effects.append(extra)
+
+            header_count = len(arts) + len(keywords) + (1 if extra else 0)
+            header_height = header_font.get_linesize() + 5
+            available_height = self.info_panel_height - y_offset - 10
+            effect_font_size = self._find_consistent_font_size(
+                all_effects, full_width, available_height,
+                header_count=header_count, header_height=header_height, spacing=10)
+
+            # render keywords first (bloom/collab/gift)
+            for kw in keywords:
+                kw_type = kw.get("type", "").capitalize()
+                kw_name = kw.get("name", "")
+                kw_header = header_font.render(f"[{kw_type}] {kw_name}", True, (0, 0, 100))
+                screen.blit(kw_header, (panel_x + 10, y_offset))
+                y_offset += header_height
+
+                kw_effect = kw.get("effect", "")
+                if kw_effect:
+                    effect_lines, effect_line_height = self._render_text_wrapped(
+                        kw_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    for line_surface in effect_lines:
+                        screen.blit(line_surface, (panel_x + 10, y_offset))
+                        y_offset += effect_line_height
+                    y_offset += 10
+
+            # render arts
+            circle_radius = 10
+            circle_spacing = 24
+
+            for i, art in enumerate(arts):
+                # draw cost circles
+                cost = art.get("cost", {})
+                circle_x = panel_x + 10 + circle_radius
+                circle_y = y_offset + header_height // 2
+                for color_name, count in cost.items():
+                    rgb = color_rgb_map.get(color_name, (140, 140, 140))
+                    for _ in range(count):
+                        pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
+                        pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
+                        circle_x += circle_spacing
+
+                # render art name and damage after circles
+                art_name = lang_arts[i].get("name", f"Art {i+1}") if i < len(lang_arts) else f"Art {i+1}"
+                damage = str(art.get("damage", 0))
+                if art.get("bonus", False):
+                    damage += '+'
+                art_header = header_font.render(f"{art_name}: {damage}", True, (0, 0, 0))
+                text_x = circle_x + 5 if cost else panel_x + 10
+                screen.blit(art_header, (text_x, y_offset))
+                y_offset += header_height
+
+                art_effect = lang_arts[i].get("effect", "") if i < len(lang_arts) else ""
+                if art_effect:
+                    effect_lines, effect_line_height = self._render_text_wrapped(
+                        art_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    for line_surface in effect_lines:
+                        screen.blit(line_surface, (panel_x + 10, y_offset))
+                        y_offset += effect_line_height
+                    y_offset += 10
+
+            # render extra info at the bottom
+            if extra:
+                extra_header = header_font.render("[Extra]", True, (239, 168, 65))
+                screen.blit(extra_header, (panel_x + 10, y_offset))
+                y_offset += header_height
+
+                effect_lines, effect_line_height = self._render_text_wrapped(
+                    extra, full_width, (60, 60, 60), font_size=effect_font_size)
+                for line_surface in effect_lines:
+                    screen.blit(line_surface, (panel_x + 10, y_offset))
+                    y_offset += effect_line_height
+
+        elif data.get("type") == "oshi":
+            # oshi and sp skills displayed below card image
+            skills = lang_data.get("skills", {})
+            skill_powers = data.get("skill_powers", {})
+
+            # collect all skill effects to find consistent font size
+            skill_effects = [skills.get(st, {}).get("effect", "") for st in ["oshi", "sp"]]
+            available_height = self.info_panel_height - y_offset - 10
+            effect_font_size = self._find_consistent_font_size(
+                skill_effects, full_width, available_height,
+                header_count=2, header_height=45, spacing=10)
+
+            for skill_type in ["oshi", "sp"]:
+                skill = skills.get(skill_type, {})
+                skill_name = skill.get("name", skill_type.upper())
+                skill_power = skill_powers.get(skill_type, 0)
+                # skill name + power (larger)
+                skill_header = self._render_text_fit(f"{skill_name} ({skill_power})", full_width, (0, 0, 0), use_small=False)
+                screen.blit(skill_header, (panel_x + 10, y_offset))
+                y_offset += 45
+
+                # skill effect (smaller, consistent size)
+                skill_effect = skill.get("effect", "")
+                if skill_effect:
+                    effect_lines, effect_line_height = self._render_text_wrapped(
+                        skill_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    for line_surface in effect_lines:
+                        screen.blit(line_surface, (panel_x + 10, y_offset))
+                        y_offset += effect_line_height
+                    y_offset += 10  # spacing between skills
+
+        else:
+            # support and cheer cards - effect text
+            effect = lang_data.get("effect", "")
+            if effect:
+                available_height = self.info_panel_height - y_offset - 10
+                effect_lines, effect_line_height = self._render_text_wrapped(
+                    effect, full_width, (60, 60, 60), max_height=available_height)
+                for line_surface in effect_lines:
+                    screen.blit(line_surface, (panel_x + 10, y_offset))
+                    y_offset += effect_line_height
+
+    def _draw_hand(self, screen: pygame.Surface):
+        """Draw the player's hand at the bottom right."""
+        hand_y = self.info_panel_height
+        hand_rect = pygame.Rect(self.BOARD_WIDTH, hand_y, self.panel_width, self.HAND_HEIGHT)
+
+        # background
+        pygame.draw.rect(screen, (220, 220, 230), hand_rect)
+        pygame.draw.rect(screen, (180, 180, 190), hand_rect, 2)
+
+        if not self.hand_cards:
+            text = self._small_font.render(self._t("hand_empty"), True, (128, 128, 128))
+            text_rect = text.get_rect(center=(self.BOARD_WIDTH + self.panel_width // 2, hand_y + self.HAND_HEIGHT // 2))
+            screen.blit(text, text_rect)
+            return
+
+        # calculate card dimensions (fit 6 cards)
+        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
+        card_width = int(card_height * 400 / 559)  # Maintain aspect ratio
+
+        # calculate spacing
+        num_cards = len(self.hand_cards)
+        total_cards_width = num_cards * card_width
+        available_width = self.panel_width - 2 * self.HAND_PADDING
+
+        if total_cards_width <= available_width:
+            # cards fit without overlap - center them
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
+            spacing = card_width
+        else:
+            # overlap cards
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING
+            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
+
+        # draw each card
+        for i, card in enumerate(self.hand_cards):
+            card_x = start_x + i * spacing
+            card_y = hand_y + self.HAND_PADDING
+
+            # get card image or draw placeholder
+            card_img = self._get_card_image(card, card_width, card_height)
+            if card_img:
+                screen.blit(card_img, (card_x, card_y))
+            else:
+                # placeholder rectangle
+                placeholder_rect = pygame.Rect(card_x, card_y, card_width, card_height)
+                pygame.draw.rect(screen, (180, 180, 200), placeholder_rect)
+                pygame.draw.rect(screen, (100, 100, 120), placeholder_rect, 2)
+
+            # highlight selected card
+            if card == self.selected_card:
+                highlight_rect = pygame.Rect(card_x - 2, card_y - 2, card_width + 4, card_height + 4)
+                pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
+
+    def _draw_enlarged_card(self, screen: pygame.Surface):
+        """Draw the enlarged card overlay."""
+        if not self._show_enlarged_card or self.selected_card is None:
+            return
+
+        # dim background
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        screen.blit(overlay, (0, 0))
+
+        # calculate enlarged size (fit within screen with padding)
+        padding = 40
+        max_width = self.width - 2 * padding
+        max_height = self.height - 2 * padding
+
+        # card aspect ratio is 400:559
+        card_ratio = 400 / 559
+        if max_width / max_height > card_ratio:
+            # height is the constraint
+            enlarged_height = max_height
+            enlarged_width = int(enlarged_height * card_ratio)
+        else:
+            # width is the constraint
+            enlarged_width = max_width
+            enlarged_height = int(enlarged_width / card_ratio)
+
+        # get enlarged card image
+        card_img = self._get_card_image(self.selected_card, enlarged_width, enlarged_height)
+        card_x = (self.width - enlarged_width) // 2
+        card_y = (self.height - enlarged_height) // 2
+        self._enlarged_card_rect = pygame.Rect(card_x, card_y, enlarged_width, enlarged_height)
+
+        if card_img:
+            screen.blit(card_img, (card_x, card_y))
+        else:
+            # placeholder
+            pygame.draw.rect(screen, (180, 180, 200), self._enlarged_card_rect)
+            pygame.draw.rect(screen, (100, 100, 120), self._enlarged_card_rect, 2)
+
+    def _handle_click(self, pos: tuple[int, int]):
+        """Handle mouse click to select cards or toggle enlarged view."""
+        x, y = pos
+
+        # if enlarged view is open, close it on any click
+        if self._show_enlarged_card:
+            self._show_enlarged_card = False
+            return
+
+        # check if click is on info panel card image
+        if hasattr(self, '_info_card_rect') and self._info_card_rect.collidepoint(x, y):
+            if self.selected_card is not None:
+                self._show_enlarged_card = True
+            return
+
+        hand_y = self.info_panel_height
+
+        # check if click is in hand area
+        if x < self.BOARD_WIDTH or y < hand_y:
+            return
+
+        if not self.hand_cards:
+            return
+
+        # calculate card positions (same logic as _draw_hand)
+        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
+        card_width = int(card_height * 400 / 559)
+
+        num_cards = len(self.hand_cards)
+        total_cards_width = num_cards * card_width
+        available_width = self.panel_width - 2 * self.HAND_PADDING
+
+        if total_cards_width <= available_width:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
+            spacing = card_width
+        else:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING
+            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
+
+        # check each card (reverse order for overlapping cards - top card first)
+        for i in range(num_cards - 1, -1, -1):
+            card_x = start_x + i * spacing
+            card_y = hand_y + self.HAND_PADDING
+            card_rect = pygame.Rect(card_x, card_y, card_width, card_height)
+
+            if card_rect.collidepoint(x, y):
+                self.selected_card = self.hand_cards[i]
+                return
+
+    def run(self):
+        """Main game loop."""
         pygame.init()
         screen = pygame.display.set_mode((self.width, self.height))
+        pygame.display.set_caption(self._t("window_title"))
         clock = pygame.time.Clock()
-        running = True
 
+        self._load_assets()
+
+        running = True
         while running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-            screen.fill('white')
-            board_image = pygame.image.load(
-                os.path.join(ROOT_DIR, "data", "other_images", f"{self.lang}_board.jpg")
-            ).convert_alpha()
-            screen.blit(
-                pygame.transform.flip(pygame.transform.scale(board_image, (self.height, self.height / 2)), True,
-                                      True), (0, 0))
-            screen.blit(pygame.transform.scale(board_image, (self.height, self.height / 2)), (0, self.height / 2))
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    if event.button == 1:  # Left click
+                        self._handle_click(event.pos)
+
+            screen.fill((255, 255, 255))
+
+            self._draw_board(screen)
+            self._draw_info_panel(screen)
+            self._draw_hand(screen)
+            self._draw_enlarged_card(screen)
 
             pygame.display.update()
             clock.tick(self.fps)
+
+        pygame.quit()

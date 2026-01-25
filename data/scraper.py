@@ -4,6 +4,7 @@ import json
 import os
 import warnings
 from time import sleep
+import inspect
 
 from bs4 import BeautifulSoup
 
@@ -22,7 +23,8 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                  It will be saved to the appropriate folders in data.
                  Cannot be None if called outside the file.
     """
-    if save is None and __name__ != __file__:
+    frame = inspect.currentframe().f_back
+    if save is None and os.path.abspath(frame.f_code.co_filename) != os.path.abspath(__file__):
         raise ValueError("parameter save must be set if called outside the file")
     if EN_ROOT in url:
         language = "en"
@@ -421,6 +423,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     sleep(1)   # to reduce server load
 
 if __name__ == "__main__":
-    link = "https://hololive-official-cardgame.com/cardlist/?id=196&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%A8%E3%83%BC%E3%83%AB&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=140&keyword=hBP01-099&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "cheer", test_directory)
+    scrape(link, "holomem")
