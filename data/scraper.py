@@ -57,7 +57,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
 
     result = {
         "id": soup.find('p', class_='number').contents[1].text.strip(),
-        "skill_powers": {},
         language: {"name": soup.find('h1', class_='name').text.strip()}
     }
 
@@ -90,6 +89,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                     result["life"] = int(sib.text.strip())
 
             # skill info
+            result["skill_powers"] = {}
             text = oshi_skill.contents[1].text.strip()
             i = text.index(']')
             j = text.index('[', i)

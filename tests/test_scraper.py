@@ -5,6 +5,7 @@ import json
 
 from data.scraper import scrape
 from definitions import ROOT_DIR
+from typing import Any
 
 
 test_dir = os.path.join(ROOT_DIR, "tests", "temp")
@@ -18,31 +19,151 @@ with open(os.path.join(ROOT_DIR, "data", "cards", "support_scheme.json")) as f:
     support_scheme = json.loads(f.read())
 
 
-def check_scheme(d: dict, scheme: dict) -> bool:
+def check_scheme(d: dict, scheme: dict) -> tuple[bool, str]:
     """
     Checks if d agrees with the scheme.
+
     :param d: The JSON object (dict) to check the scheme for.
     :param scheme: The correct JSON scheme (dict).
-    :return: True if d is consistent with scheme, False otherwise.
+    :return: (is_valid, error_message) - True with empty string if valid,
+             False with error description otherwise.
     """
-    for k in scheme.keys():
-        if k in ['en', 'jp']:
-            for lang in ['en', 'jp']:
-                if lang in d:
-                    for kk in scheme[lang].keys():
-                        if kk not in d[lang]:
-                            return False
-                        if type(scheme[lang][kk]) is not type(d[lang][kk]):
-                            return False
+
+    def check_value(data_value: Any, schema_value: Any, path: str = "") -> tuple[bool, str]:
+        """
+        Recursively check if data_value matches schema_value.
+
+        :param data_value: The actual value from the data
+        :param schema_value: The expected schema pattern
+        :param path: Current path for error messages
+        :return: (is_valid, error_message)
+        """
+
+        def parse_literal(schema_value: str) -> list[str] | None:
+            """
+            If schema_value is a string containing '|', parse it as a set of allowed literals.
+            Returns None if it's not a literal pattern.
+            """
+            if isinstance(schema_value, str) and '|' in schema_value:
+                return schema_value.split('|')
+            return None
+
+        # handle literal strings with "|" (e.g., "white|green|red")
+        if isinstance(schema_value, str):
+            literals = parse_literal(schema_value)
+            if literals is not None:
+                if data_value not in literals:
+                    return False, f"{path}: value '{data_value}' not in allowed literals {literals}"
+                return True, ""
+            # regular string, just check type
+            if not isinstance(data_value, str):
+                return False, f"{path}: expected string, got {type(data_value).__name__}"
+            return True, ""
+
+        # handle booleans
+        if isinstance(schema_value, bool):
+            if not isinstance(data_value, bool):
+                return False, f"{path}: expected bool, got {type(data_value).__name__}"
+            return True, ""
+
+        # handle numbers
+        if isinstance(schema_value, (int, float)):
+            if not isinstance(data_value, (int, float)) or isinstance(data_value, bool):
+                return False, f"{path}: expected number, got {type(data_value).__name__}"
+            return True, ""
+
+        # handle dicts
+        if isinstance(schema_value, dict):
+            if not isinstance(data_value, dict):
+                return False, f"{path}: expected dict, got {type(data_value).__name__}"
+            for key, sub_schema in schema_value.items():
+                if key not in data_value:
+                    if 'neutral' in schema_value:
+                        # value should be colors, check possible values
+                        for k in data_value.keys():
+                            if k not in schema_value:
+                                return False, f"{path}: invalid color {k}"
+                    else:
+                        return False, f"{path}: missing required key '{key}'"
+                elif key == "tokkou" and not data_value["tokkou"]:
+                    # the content can be empty, ignore schema
+                    continue
+                else:
+                    sub_path = f"{path}.{key}" if path else key
+                    valid, error = check_value(data_value[key], sub_schema, sub_path)
+                    if not valid:
+                        return False, error
+            return True, ""
+
+        # handle lists
+        if isinstance(schema_value, list):
+            if not isinstance(data_value, list):
+                return False, f"{path}: expected list, got {type(data_value).__name__}"
+
+            if len(schema_value) == 0:
+                return True, ""
+
+            # first element is the pattern
+            element_schema = schema_value[0]
+            for i, element in enumerate(data_value):
+                sub_path = f"{path}[{i}]"
+                valid, error = check_value(element, element_schema, sub_path)
+                if not valid:
+                    return False, error
+            return True, ""
+
+        # handle None
+        if schema_value is None:
+            if data_value is not None:
+                return False, f"{path}: expected None, got {type(data_value).__name__}"
+            return True, ""
+
+        return True, ""
+
+    errors = []
+
+    for key, schema_value in scheme.items():
+        if key == 'jp':
             continue
-        if k not in d:
-            return False
-        if type(scheme[k]) is not type(d[k]):
-            return False
-    return True
+        if key == 'en':
+            # use 'en' schema for both languages
+            en_schema = scheme['en']
+            for lang in ['en', 'jp']:
+                if lang not in d:
+                    continue
+                if not isinstance(d[lang], dict):
+                    errors.append(f"{lang}: expected dict, got {type(d[lang]).__name__}")
+                    continue
+
+                for lang_key, lang_schema_value in en_schema.items():
+                    if lang_key not in d[lang]:
+                        errors.append(f"{lang}.{lang_key}: missing required key")
+                        continue
+                    valid, error = check_value(d[lang][lang_key], lang_schema_value, f"{lang}.{lang_key}")
+                    if not valid:
+                        errors.append(error)
+            continue
+
+        # regular key checking
+        if key not in d:
+            errors.append(f"{key}: missing required key")
+            continue
+
+        valid, error = check_value(d[key], schema_value, key)
+        if not valid:
+            errors.append(error)
+
+    # check for extra keys
+    for key in d.keys():
+        if key not in scheme:
+            errors.append(f"{key}: unexpected key not in schema")
+
+    if errors:
+        return False, "; ".join(errors)
+    return True, ""
 
 
-class WithTeardown(TestCase):
+class MyTestCase(TestCase):
     def tearDown(self):
         # empty temp
         for item in os.listdir(test_dir):
@@ -54,8 +175,12 @@ class WithTeardown(TestCase):
                 shutil.rmtree(path)
         super().tearDown()
 
+    def assertScheme(self, obj: dict, scheme: dict):
+        result, msg = check_scheme(obj, scheme)
+        self.assertTrue(result, msg)
 
-class TestOshi(WithTeardown):
+
+class TestOshi(MyTestCase):
     def test_simple(self):
         """
         EN, LIFE 5, white
@@ -68,7 +193,7 @@ class TestOshi(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, oshi_scheme))
+        self.assertScheme(d, oshi_scheme)
 
     def test_simple_jp(self):
         """
@@ -82,10 +207,10 @@ class TestOshi(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, oshi_scheme))
+        self.assertScheme(d, oshi_scheme)
 
 
-class TestHolomem(WithTeardown):
+class TestHolomem(MyTestCase):
     def test_simple(self):
         """
         JP, one skill with no text, no extra
@@ -98,7 +223,7 @@ class TestHolomem(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, holomem_scheme))
+        self.assertScheme(d, holomem_scheme)
 
     def test_two_skills(self):
         """
@@ -112,7 +237,7 @@ class TestHolomem(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, holomem_scheme))
+        self.assertScheme(d, holomem_scheme)
 
     def test_debut_skilltext(self):
         """
@@ -126,7 +251,7 @@ class TestHolomem(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, holomem_scheme))
+        self.assertScheme(d, holomem_scheme)
 
     def test_keyword(self):
         """
@@ -140,7 +265,7 @@ class TestHolomem(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, holomem_scheme))
+        self.assertScheme(d, holomem_scheme)
 
     def test_tokkou(self):
         """
@@ -154,4 +279,18 @@ class TestHolomem(WithTeardown):
         self.assertTrue(os.path.isfile(imagename))
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
-        self.assertTrue(check_scheme(d, holomem_scheme))
+        self.assertScheme(d, holomem_scheme)
+
+    def test_buzz(self):
+        """
+        EN, one skill with text, extra (buzz), with keyword (collab)
+        """
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=723&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Buzz+holomem&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'holomem', test_dir)
+        cardname = os.path.join(test_dir, "hBP03-023.json")
+        imagename = os.path.join(test_dir, "EN_hBP03-023_SR.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, holomem_scheme)
