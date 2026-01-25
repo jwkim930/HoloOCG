@@ -280,7 +280,32 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                         txt = txt[:txt.index("LIMITED")].rstrip()
                     result[language]["effect"] = txt
         case "cheer":
-            pass
+            if language == "en":
+                card_type = "Card Type"
+                rarity = "Rarity"
+                card_set = "Card Set"
+                ability = "Ability Text"
+                color = "Color"
+            else:
+                card_type = "カードタイプ"
+                rarity = "レアリティ"
+                card_set = "収録商品"
+                ability = "能力テキスト"
+                color = "色"
+            for dt in info.find_all('dt'):
+                dt_text = dt.text.strip()
+                sib = dt.find_next_sibling()
+                if dt_text == card_type:
+                    assert sib.text.strip() == "Cheer" if language == "en" else "エール", "incorrect card type"
+                    result['type'] = 'cheer'
+                elif dt_text == rarity:
+                    result[language]["rarities"] = sib.text.strip()
+                elif dt_text == card_set:
+                    result[language]["cardset"] = [s.strip() for s in sib.text.strip().split('\n')]
+                elif dt_text == ability:
+                    result[language]["effect"] = sib.text.strip()
+                elif dt_text == color:
+                    result["color"] = color_alt_to_name[sib.find("img").get("alt")]
 
     # reformat rarities
     result[language]["rarities"] = [result[language]["rarities"]] * len(result[language]["cardset"])
@@ -309,7 +334,15 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
         with open(filename, 'r+', encoding='utf-8') as f:
             old_result = json.loads(f.read())
             # check common values
-            for k in ["id", "skill_powers", "type", "color", "life"]:
+            if mode == 'oshi':
+                common_values = ["id", "skill_powers", "type", "color", "life"]
+            elif mode == 'holomem':
+                common_values = ["id", "type", "color", "buzz", "hp", "level", "baton", "arts"]
+            elif mode == 'support':
+                common_values = ["id", "type", "subtype", "limited"]
+            elif mode == 'cheer':
+                common_values = ["id", "type", "color"]
+            for k in common_values:
                 assert result[k] == old_result[k], f"data with key {k} have different value"
             if language not in old_result:
                 old_result[language] = result[language]
@@ -388,6 +421,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     sleep(1)   # to reduce server load
 
 if __name__ == "__main__":
-    link = "https://hololive-official-cardgame.com/cardlist/?id=951&keyword=%E3%82%B9%E3%82%BF%E3%83%83%E3%83%95&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%B5%E3%83%9D%E3%83%BC%E3%83%88&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=196&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%A8%E3%83%BC%E3%83%AB&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "support", test_directory)
+    scrape(link, "cheer", test_directory)

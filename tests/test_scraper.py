@@ -441,3 +441,33 @@ class TestSupport(MyTestCase):
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
         self.assertScheme(d, support_scheme)
+
+
+class TestCheer(MyTestCase):
+    def test_simple(self):
+        """
+        JP, basic cheer
+        """
+        url = "https://hololive-official-cardgame.com/cardlist/?id=169&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%A8%E3%83%BC%E3%83%AB&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'cheer', test_dir)
+        cardname = os.path.join(test_dir, "hY02-001.json")
+        imagename = os.path.join(test_dir, "hY02-001_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, cheer_scheme)
+
+    def test_promotion(self):
+        """
+        EN, promo card (no text on image)
+        """
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=289&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Cheer&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'cheer', test_dir)
+        cardname = os.path.join(test_dir, "hY01-008.json")
+        imagename = os.path.join(test_dir, "EN_hY01-008_P.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, cheer_scheme)
