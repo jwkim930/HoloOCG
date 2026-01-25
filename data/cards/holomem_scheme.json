@@ -35,7 +35,10 @@
         "effect": "string"
       }
     ],
-    "extra": "string"
+    "extra": "string",
+    "images": [
+      "string"
+    ]
   },
   "jp": {}
 }

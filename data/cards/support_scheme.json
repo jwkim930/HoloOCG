@@ -9,7 +9,10 @@
       "string"
     ],
     "rarities": ["string"],
-    "effect": "string"
+    "effect": "string",
+    "images": [
+      "string"
+    ]
   },
   "jp": {}
 }

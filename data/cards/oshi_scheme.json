@@ -22,7 +22,10 @@
         "name": "string",
         "effect": "string"
       }
-    }
+    },
+    "images": [
+      "string"
+    ]
   },
   "jp": {}
 }
