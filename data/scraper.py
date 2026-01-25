@@ -5,9 +5,9 @@ import warnings
 
 from bs4 import BeautifulSoup
 
-link = "https://hololive-official-cardgame.com/cardlist/?id=565&keyword=&attribute%5B0%5D=all&expansion_name=hBP03&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
-mode = "oshi"   # one of oshi, holomem, support, cheer
-test = False
+link = "https://en.hololive-official-cardgame.com/cardlist/?id=604&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=hBP03&card_kind%5B0%5D=holomem&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+mode = "holomem"   # one of oshi, holomem, support, cheer
+test = True
 
 EN_ROOT = "https://en.hololive-official-cardgame.com"
 JP_ROOT = "https://hololive-official-cardgame.com"
@@ -33,15 +33,24 @@ color_alt_to_name = {
     "◇": "neutral"
 }
 
+keyword_alt_to_name = {
+    "Bloom Effect": "bloom",
+    "ブルームエフェクト": "bloom",
+    "Collab Effect": "collab",
+    "コラボエフェクト": "collab",
+    "Gift": "gift",
+    "ギフト": "gift"
+}
+
 result = {
     "id": soup.find('p', class_='number').contents[1].text.strip(),
     "skill_powers": {},
     language: {"name": soup.find('h1', class_='name').text.strip()}
 }
 
+# card info
 match mode:
     case "oshi":
-        # card info
         if language == "en":
             card_type = "Card Type"
             rarity = "Rarity"
@@ -85,7 +94,117 @@ match mode:
         result[language]["skills"]["sp"]["name"] = text[i + 1:j]
         result[language]["skills"]["sp"]["effect"] = text[j:]
     case "holomem":
-        pass
+        # also has info detail
+        info_detail = soup.find('div', class_='info').find('dl', class_="info_Detail")
+        if language == "en":
+            # under info
+            card_type = "Card Type"
+            tag = "Tag"
+            rarity = "Rarity"
+            card_set = "Card Set"
+            # under info detail
+            color = "Color"
+            hp = "HP"
+            level = "Bloom Level"
+            baton = "Baton Pass"
+        else:
+            card_type = "カードタイプ"
+            tag = "タグ"
+            rarity = "レアリティ"
+            card_set = "収録商品"
+            color = "色"
+            hp = "HP"
+            level = "Bloomレベル"
+            baton = "バトンタッチ"
+        for dt in info.find_all('dt'):
+            dt_text = dt.text.strip()
+            sib = dt.find_next_sibling()
+            if dt_text == card_type:
+                if (sib.text.strip() == "holomem" and language == "en") or (sib.text.strip() == "ホロメン" and language == "jp"):
+                    result["type"] = "holomem"
+                    result["buzz"] = False
+                elif (sib.text.strip() == "Buzz holomem" and language == "en") or (sib.text.strip() == "Buzzホロメン" and language == "jp"):
+                    result["type"] = "holomem"
+                    result["buzz"] = True
+                else:
+                    raise AssertionError(f"incorrect card type: {sib.text.strip()}")
+            elif dt_text == tag:
+                result[language]["tags"] = [dd.text[1:] for dd in sib.find_all('a')]
+            elif dt_text == rarity:
+                result[language]["rarities"] = sib.text.strip()
+            elif dt_text == card_set:
+                result[language]["cardset"] = [s.strip() for s in sib.text.strip().split('\n')]
+        for dt in info_detail.find_all('dt'):
+            dt_text = dt.text.strip()
+            sib = dt.find_next_sibling()
+            if dt_text == color:
+                result["color"] = color_alt_to_name[sib.find("img").get("alt")]
+            elif dt_text == hp:
+                result["hp"] = int(sib.text.strip())
+            elif dt_text == level:
+                result["level"] = sib.text.strip().lower()
+            elif dt_text == baton:
+                result["baton"] = {}
+                for colors in sib.find_all('img'):
+                    c = color_alt_to_name[colors.get('alt')]
+                    if c in result["baton"]:
+                        result["baton"][c] += 1
+                    else:
+                        result["baton"][c] = 1
+
+        # keyword info
+        keyword_infos = soup.find_all('div', class_="keyword")
+        result[language]["keywords"] = []
+        if keyword_infos:
+            for keyword_info in keyword_infos:
+                keyword = keyword_info.find_all('p')[1]
+                result[language]["keywords"].append({
+                    "type": keyword_alt_to_name[keyword.find('img').get('alt')],
+                    "name": keyword.find('span').text.strip(),
+                    "effect": keyword.text.split('\n')[1].strip()
+                })
+        # arts info
+        arts_infos = soup.find_all('div', class_="sp arts")
+        result["arts"] = []
+        result[language]["arts"] = []
+        if arts_infos:
+            for arts_info in arts_infos:
+                arts_text = arts_info.find_all('p')[1].text.strip()
+                cost = {}
+                for color in arts_info.find('span').find_all('img'):
+                    if color.get('alt') not in color_alt_to_name:
+                        continue
+                    c = color_alt_to_name[color.get('alt')]
+                    if c not in cost:
+                        cost[c] = 1
+                    else:
+                        cost[c] += 1
+                arts_name, damage = arts_text.split('\n')[0].split('　')
+                bonus_damage = damage[-1] == '+'
+                if bonus_damage:
+                    damage = damage[:-1]
+                tokkou_info = soup.find("span", class_="tokkou").find('img')
+                tokkou_dict = {}
+                if tokkou_info:
+                    tc, td = tokkou_info.get('alt').split('+')
+                    tokkou_dict["color"] = color_alt_to_name[tc]
+                    tokkou_dict["damage"] = int(td)
+
+                result["arts"].append({
+                    "cost": cost,
+                    "damage": int(damage),
+                    "tokkou": tokkou_dict,
+                    "bonus": bonus_damage
+                })
+                result[language]["arts"].append({
+                    "name": arts_name,
+                    "effect": arts_text.split('\n')[1].strip() if '\n' in arts_text else ""
+                })
+        # extra info
+        extra_info = soup.find('div', class_="extra")
+        result[language]["extra"] = ""
+        if extra_info:
+            result[language]["extra"] = extra_info.find_all('p')[1].text.strip()
     case "support":
         pass
     case "cheer":

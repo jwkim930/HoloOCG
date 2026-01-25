@@ -10,6 +10,10 @@
     {
       "cost": {"neutral": 0, "white": 0, "green": 0, "red": 0, "blue": 0, "purple": 0, "yellow": 0},
       "damage": 0,
+      "tokkou": {
+        "color": "white|green|red|blue|purple|yellow|neutral",
+        "damage": 0
+      },
       "bonus": false
     }
   ],
