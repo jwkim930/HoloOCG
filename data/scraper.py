@@ -55,6 +55,21 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
         "ギフト": "gift"
     }
 
+    support_subtype_to_name = {
+        "Fan": 'fan',
+        "ファン": 'fan',
+        "Event": 'event',
+        "イベント": 'event',
+        "Tool": 'tool',
+        "ツール": 'tool',
+        "Mascot": 'mascot',
+        "マスコット": 'mascot',
+        "Item": 'item',
+        "アイテム": 'item',
+        "Staff": 'staff',
+        "スタッフ": 'staff'
+    }
+
     result = {
         "id": soup.find('p', class_='number').contents[1].text.strip(),
         language: {"name": soup.find('h1', class_='name').text.strip()}
@@ -227,7 +242,43 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             if extra_info:
                 result[language]["extra"] = extra_info.find_all('p')[1].text.strip()
         case "support":
-            pass
+            if language == "en":
+                card_type = "Card Type"
+                rarity = "Rarity"
+                card_set = "Card Set"
+                ability = "Ability Text"
+            else:
+                card_type = "カードタイプ"
+                rarity = "レアリティ"
+                card_set = "収録商品"
+                ability = "能力テキスト"
+            for dt in info.find_all('dt'):
+                dt_text = dt.text.strip()
+                sib = dt.find_next_sibling()
+                if dt_text == card_type:
+                    tp = sib.text.strip()
+                    assert '・' in tp, "incorrect card type"
+                    tp = tp.split('・')
+                    assert len(tp) in {2, 3}, "unrecognizable support type"
+                    t = tp[0].strip()
+                    st = tp[1].strip()
+                    if len(tp) == 3 and tp[2].strip() == 'LIMITED':
+                        result['limited'] = True
+                    else:
+                        result['limited'] = False
+                    assert t == "Support" if language == "en" else "サポート", "incorrect card type"
+                    assert st in support_subtype_to_name, f"invalid support card subtype: {st}"
+                    result['type'] = 'support'
+                    result['subtype'] = support_subtype_to_name[st]
+                elif dt_text == rarity:
+                    result[language]["rarities"] = sib.text.strip()
+                elif dt_text == card_set:
+                    result[language]["cardset"] = [s.strip() for s in sib.text.strip().split('\n')]
+                elif dt_text == ability:
+                    txt = sib.text.strip()
+                    if "LIMITED" in txt:
+                        txt = txt[:txt.index("LIMITED")].rstrip()
+                    result[language]["effect"] = txt
         case "cheer":
             pass
 
@@ -337,6 +388,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     sleep(1)   # to reduce server load
 
 if __name__ == "__main__":
-    link = "https://en.hololive-official-cardgame.com/cardlist/?id=702&keyword=hBP03-005&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=951&keyword=%E3%82%B9%E3%82%BF%E3%83%83%E3%83%95&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%B5%E3%83%9D%E3%83%BC%E3%83%88&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "oshi", test_directory)
+    scrape(link, "support", test_directory)

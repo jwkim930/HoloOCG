@@ -355,3 +355,89 @@ class TestHolomem(MyTestCase):
         with open(cardname, 'r', encoding='utf-8') as f:
             d = json.loads(f.read())
         self.assertScheme(d, holomem_scheme)
+
+
+class TestSupport(MyTestCase):
+    def test_event(self):
+        """
+        EN, event, not limited
+        """
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=666&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Support&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hBP03-087.json")
+        imagename = os.path.join(test_dir, "EN_hBP03-087_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
+
+    def test_fan(self):
+        """
+        JP, fan, not limited
+        """
+        url = "https://hololive-official-cardgame.com/cardlist/?id=1581&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%B5%E3%83%9D%E3%83%BC%E3%83%88&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hBP06-104.json")
+        imagename = os.path.join(test_dir, "hBP06-104_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
+
+    def test_tool(self):
+        """
+        EN, tool, not limited
+        """
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=845&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Support&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hSD06-011.json")
+        imagename = os.path.join(test_dir, "EN_hSD06-011_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
+
+    def test_mascot(self):
+        """
+        JP, mascot, not limited
+        """
+        url = "https://hololive-official-cardgame.com/cardlist/?id=1578&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%B5%E3%83%9D%E3%83%BC%E3%83%88&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hBP06-101.json")
+        imagename = os.path.join(test_dir, "hBP06-101_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
+
+    def test_item(self):
+        """
+        EN, item, not limited
+        """
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=18&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Support&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hBP01-104.json")
+        imagename = os.path.join(test_dir, "EN_hBP01-104_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
+
+    def test_staff(self):
+        """
+        JP, staff, limited
+        """
+        url = "https://hololive-official-cardgame.com/cardlist/?id=1145&keyword=%E3%82%B9%E3%82%BF%E3%83%83%E3%83%95&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=%E3%82%B5%E3%83%9D%E3%83%BC%E3%83%88&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'support', test_dir)
+        cardname = os.path.join(test_dir, "hSD01-016.json")
+        imagename = os.path.join(test_dir, "hSD01-016_02_C.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, support_scheme)
