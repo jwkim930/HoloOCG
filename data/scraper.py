@@ -93,7 +93,11 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             text = oshi_skill.contents[1].text.strip()
             i = text.index(']')
             j = text.index('[', i)
-            result["skill_powers"]["oshi"] = int(text[text.index("：")+1:i])
+            oshi_power = text[text.index("：") + 1:i]
+            if '消費' in oshi_power:
+                # old standard
+                oshi_power = '-' + oshi_power[:-2]
+            result["skill_powers"]["oshi"] = int(oshi_power)
             result[language]["skills"] = {}
             result[language]["skills"]["oshi"] = {}
             result[language]["skills"]["oshi"]["name"] = text[i+1:j]
@@ -102,7 +106,11 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             text = sp_skill.contents[1].text.strip()
             i = text.index(']')
             j = text.index('[', i)
-            result["skill_powers"]["sp"] = int(text[text.index("：") + 1:i])
+            sp_power = text[text.index("：") + 1:i]
+            if '消費' in sp_power:
+                # old standard
+                sp_power = '-' + sp_power[:-2]
+            result["skill_powers"]["sp"] = int(sp_power)
             result[language]["skills"]["sp"] = {}
             result[language]["skills"]["sp"]["name"] = text[i + 1:j]
             result[language]["skills"]["sp"]["effect"] = text[j:]
@@ -329,6 +337,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     sleep(1)   # to reduce server load
 
 if __name__ == "__main__":
-    link = "https://en.hololive-official-cardgame.com/cardlist/?id=588&keyword=&attribute%5B0%5D=all&expansion_name=hBP03&card_kind%5B0%5D=holomem&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://en.hololive-official-cardgame.com/cardlist/?id=702&keyword=hBP03-005&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "holomem", test_directory)
+    scrape(link, "oshi", test_directory)

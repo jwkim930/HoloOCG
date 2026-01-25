@@ -209,6 +209,67 @@ class TestOshi(MyTestCase):
             d = json.loads(f.read())
         self.assertScheme(d, oshi_scheme)
 
+    def test_compound(self):
+        """
+        Add different rarities.
+        EN, LIFE 5, purple.
+        """
+        # OSR
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=584&keyword=hBP03-005&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'oshi', test_dir)
+        cardname = os.path.join(test_dir, "hBP03-005.json")
+        imagename = os.path.join(test_dir, "EN_hBP03-005_OSR.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, oshi_scheme)
+        # OUR
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=702&keyword=hBP03-005&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'oshi', test_dir)
+        imagename = os.path.join(test_dir, "EN_hBP03-005_OUR.png")
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, oshi_scheme)
+        # SEC
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=703&keyword=hBP03-005&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'oshi', test_dir)
+        imagename = os.path.join(test_dir, "EN_hBP03-005_SEC.png")
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertScheme(d, oshi_scheme)
+
+    def test_languages(self):
+        """
+        Test adding both EN and JP.
+        LIFE 6, blue, OSR.
+        """
+        # jp
+        url = "https://hololive-official-cardgame.com/cardlist/?id=271&keyword=hBP02-004&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'oshi', test_dir)
+        cardname = os.path.join(test_dir, "hBP02-004.json")
+        imagename = os.path.join(test_dir, "hBP02-004_OSR.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertTrue("jp" in d)
+        self.assertFalse("en" in d)
+        self.assertScheme(d, oshi_scheme)
+        # en
+        url = "https://en.hololive-official-cardgame.com/cardlist/?id=304&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=notmix&expansion_name=&card_kind%5B0%5D=Oshi&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+        scrape(url, 'oshi', test_dir)
+        cardname = os.path.join(test_dir, "hBP02-004.json")
+        imagename = os.path.join(test_dir, "EN_hBP02-004_OSR.png")
+        self.assertTrue(os.path.isfile(imagename))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertTrue("jp" in d)
+        self.assertTrue("en" in d)
+        self.assertScheme(d, oshi_scheme)
+
 
 class TestHolomem(MyTestCase):
     def test_simple(self):
