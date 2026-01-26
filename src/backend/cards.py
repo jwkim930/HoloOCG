@@ -1,5 +1,6 @@
 import os
 import json
+import random
 
 from definitions import ROOT_DIR
 
@@ -51,20 +52,44 @@ class SupportCard(Card):
 
 
 class Deck:
-    pass
+    """A deck of cards that can be shuffled and drawn from."""
 
+    def __init__(self, cards: list[Card] | None = None):
+        self.cards: list[Card] = cards if cards is not None else []
 
-class RegularDeck(Deck):
-    pass
+    def shuffle(self) -> None:
+        """Randomize the order of cards in the deck."""
+        random.shuffle(self.cards)
 
+    def draw(self, n: int = 1) -> list[Card]:
+        """
+        Remove and return the top n cards from the deck.
 
-class CheerDeck(Deck):
-    pass
+        :param n: Number of cards to draw.
+        :return: List of drawn cards (may be fewer if deck runs out).
+        """
+        drawn = []
+        for _ in range(n):
+            if self.cards:
+                drawn.append(self.cards.pop(0))
+        return drawn
 
+    def add_to_top(self, cards: list[Card]) -> None:
+        """Add cards to the top of the deck."""
+        self.cards = cards + self.cards
 
-class ArchiveDeck(Deck):
-    pass
+    def add_to_bottom(self, cards: list[Card]) -> None:
+        """Add cards to the bottom of the deck."""
+        self.cards.extend(cards)
 
+    def peek(self, n: int = 1) -> list[Card]:
+        """
+        View the top n cards without removing them.
 
-class LifeDeck(Deck):
-    pass
+        :param n: Number of cards to peek.
+        :return: List of cards (may be fewer if deck has less).
+        """
+        return self.cards[:n]
+
+    def __len__(self) -> int:
+        return len(self.cards)

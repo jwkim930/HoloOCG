@@ -6,6 +6,7 @@ import pygame
 
 from definitions import ROOT_DIR
 from src.backend.cards import Card
+from src.backend.engine import GameEngine
 
 
 class GameDisplay:
@@ -19,24 +20,21 @@ class GameDisplay:
     INFO_CARD_WIDTH = 160
     INFO_CARD_HEIGHT = 224
 
-    def __init__(self, lang: str, fps: int):
-        lang = lang.upper()
-        if lang not in ["EN", "JP"]:
-            raise ValueError(f"invalid language: {lang}")
+    def __init__(self, engine: GameEngine, fps: int):
         if fps <= 0:
             raise ValueError("nonpositive fps")
+        self.engine = engine
         self.width = self.WINDOW_SIZE_X
         self.height = self.WINDOW_SIZE_Y
-        self.lang = lang
+        self.lang = engine.player.lang
         self.fps = fps
 
         # load locale
-        locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{lang.lower()}_locale.json")
+        locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{self.lang.lower()}_locale.json")
         with open(locale_path, 'r', encoding='utf-8') as f:
             self._locale: dict[str, str] = json.load(f)
 
-        # state
-        self.hand_cards: list[Card] = []
+        # ui state only
         self.selected_card: Optional[Card] = None
         self._show_enlarged_card: bool = False
 
@@ -425,7 +423,13 @@ class GameDisplay:
                     circles_width = circle_radius + (total_circles * circle_spacing) + 5
                 else:
                     circles_width = 0
-                all_headers_with_widths.append((f"{art_name}: {damage}", full_width - circles_width))
+                # calculate width taken by tokkou text
+                tokkou = art.get("tokkou", {})
+                tokkou_width = 0
+                if tokkou.get("damage"):
+                    # estimate tokkou text width ("+XX" plus spacing)
+                    tokkou_width = self._font.size(f" +{tokkou['damage']}")[0]
+                all_headers_with_widths.append((f"{art_name}: {damage}", full_width - circles_width - tokkou_width))
             if extra:
                 all_headers_with_widths.append(("[Extra]", full_width))
 
@@ -497,6 +501,14 @@ class GameDisplay:
                 art_header = header_font.render(f"{art_name}: {damage}", True, (0, 0, 0))
                 text_x = circle_x + 5 if cost else panel_x + 10
                 screen.blit(art_header, (text_x, y_offset))
+
+                # render tokkou (color critical) after damage
+                tokkou = art.get("tokkou", {})
+                if tokkou.get("damage"):
+                    tokkou_color = color_rgb_map.get(tokkou.get("color", ""), (140, 140, 140))
+                    tokkou_text = header_font.render(f" +{tokkou['damage']}", True, tokkou_color)
+                    screen.blit(tokkou_text, (text_x + art_header.get_width(), y_offset))
+
                 y_offset += header_height
 
                 art_effect = lang_arts[i].get("effect", "") if i < len(lang_arts) else ""
@@ -571,7 +583,7 @@ class GameDisplay:
         pygame.draw.rect(screen, (220, 220, 230), hand_rect)
         pygame.draw.rect(screen, (180, 180, 190), hand_rect, 2)
 
-        if not self.hand_cards:
+        if not self.engine.player.hand:
             text = self._small_font.render(self._t("hand_empty"), True, (128, 128, 128))
             text_rect = text.get_rect(center=(self.BOARD_WIDTH + self.panel_width // 2, hand_y + self.HAND_HEIGHT // 2))
             screen.blit(text, text_rect)
@@ -582,7 +594,7 @@ class GameDisplay:
         card_width = int(card_height * 400 / 559)  # Maintain aspect ratio
 
         # calculate spacing
-        num_cards = len(self.hand_cards)
+        num_cards = len(self.engine.player.hand)
         total_cards_width = num_cards * card_width
         available_width = self.panel_width - 2 * self.HAND_PADDING
 
@@ -596,7 +608,7 @@ class GameDisplay:
             spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
 
         # draw each card
-        for i, card in enumerate(self.hand_cards):
+        for i, card in enumerate(self.engine.player.hand):
             card_x = start_x + i * spacing
             card_y = hand_y + self.HAND_PADDING
 
@@ -675,14 +687,14 @@ class GameDisplay:
         if x < self.BOARD_WIDTH or y < hand_y:
             return
 
-        if not self.hand_cards:
+        if not self.engine.player.hand:
             return
 
         # calculate card positions (same logic as _draw_hand)
         card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
         card_width = int(card_height * 400 / 559)
 
-        num_cards = len(self.hand_cards)
+        num_cards = len(self.engine.player.hand)
         total_cards_width = num_cards * card_width
         available_width = self.panel_width - 2 * self.HAND_PADDING
 
@@ -700,7 +712,7 @@ class GameDisplay:
             card_rect = pygame.Rect(card_x, card_y, card_width, card_height)
 
             if card_rect.collidepoint(x, y):
-                self.selected_card = self.hand_cards[i]
+                self.selected_card = self.engine.player.hand[i]
                 return
 
     def run(self):
