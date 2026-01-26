@@ -95,11 +95,17 @@ class GameDisplay:
         current_word = []
 
         for char in text:
+            # newline - flush current word and add newline marker
+            if char == '\n':
+                if current_word:
+                    units.append(''.join(current_word))
+                    current_word = []
+                units.append('\n')
             # check if character is CJK (Japanese/Chinese/Korean)
-            if '\u4e00' <= char <= '\u9fff' or \
-               '\u3040' <= char <= '\u309f' or \
-               '\u30a0' <= char <= '\u30ff' or \
-               '\uff00' <= char <= '\uffef':
+            elif '\u4e00' <= char <= '\u9fff' or \
+                 '\u3040' <= char <= '\u309f' or \
+                 '\u30a0' <= char <= '\u30ff' or \
+                 '\uff00' <= char <= '\uffef':
                 # CJK character - flush current word and add char separately
                 if current_word:
                     units.append(''.join(current_word))
@@ -130,6 +136,11 @@ class GameDisplay:
         current_line = ""
 
         for unit in units:
+            if unit == '\n':
+                # explicit newline - start new line
+                num_lines += 1
+                current_line = ""
+                continue
             test_line = current_line + unit
             test_width = font.size(test_line)[0]
             if test_width <= max_width:
@@ -137,7 +148,7 @@ class GameDisplay:
             else:
                 if current_line:
                     num_lines += 1
-                current_line = unit.lstrip()  # remove leading space on new line
+                current_line = unit.lstrip()
 
         return num_lines * line_height
 
@@ -185,6 +196,14 @@ class GameDisplay:
             current_line = ""
 
             for unit in units:
+                if unit == '\n':
+                    # explicit newline - flush current line and start new
+                    if current_line:
+                        lines.append(font.render(current_line.strip(), True, color))
+                    else:
+                        lines.append(font.render("", True, color))
+                    current_line = ""
+                    continue
                 test_line = current_line + unit
                 test_surface = font.render(test_line, True, color)
                 if test_surface.get_width() <= max_width:
@@ -212,6 +231,14 @@ class GameDisplay:
             current_line = ""
 
             for unit in units:
+                if unit == '\n':
+                    # explicit newline - flush current line and start new
+                    if current_line:
+                        lines.append(font.render(current_line.strip(), True, color))
+                    else:
+                        lines.append(font.render("", True, color))
+                    current_line = ""
+                    continue
                 test_line = current_line + unit
                 test_surface = font.render(test_line, True, color)
                 if test_surface.get_width() <= max_width:
@@ -233,23 +260,20 @@ class GameDisplay:
     def _get_card_image(self, card: Card, width: int, height: int) -> Optional[pygame.Surface]:
         """Load and cache a scaled card image."""
         card_id = card.data.get("id", "")
-        cache_key = f"{card_id}_{width}_{height}"
+        cache_key = f"{card_id}_{card.rarity}_{card.cardset}_{width}_{height}"
 
         if cache_key in self._card_image_cache:
             return self._card_image_cache[cache_key]
 
-        # try to find the card image, fall back to other language if not found
+        # try to get image path, fall back to other language if not found
         langs_to_try = [self.lang.lower(), "en" if self.lang.upper() == "JP" else "jp"]
         for lang in langs_to_try:
-            img_dir = os.path.join(ROOT_DIR, "data", "card_images", lang)
-            if os.path.exists(img_dir):
-                for filename in os.listdir(img_dir):
-                    if card_id in filename and filename.endswith(".png"):
-                        img_path = os.path.join(img_dir, filename)
-                        img = pygame.image.load(img_path).convert_alpha()
-                        scaled = pygame.transform.scale(img, (width, height))
-                        self._card_image_cache[cache_key] = scaled
-                        return scaled
+            img_path = card.get_image(lang)
+            if img_path and os.path.exists(img_path):
+                img = pygame.image.load(img_path).convert_alpha()
+                scaled = pygame.transform.scale(img, (width, height))
+                self._card_image_cache[cache_key] = scaled
+                return scaled
 
         return None
 
@@ -380,31 +404,45 @@ class GameDisplay:
             keywords = lang_data.get("keywords", [])
             extra = lang_data.get("extra", "")
 
-            # collect all header texts to find consistent header font size
-            all_headers = []
+            # circle dimensions for cost display
+            circle_radius = 10
+            circle_spacing = 24
+
+            # collect all header texts with their available widths
+            # (art headers have less space due to cost circles)
+            all_headers_with_widths = []
             for kw in keywords:
-                all_headers.append(f"[{kw.get('type', '').capitalize()}] {kw.get('name', '')}")
+                all_headers_with_widths.append((f"[{kw.get('type', '').capitalize()}] {kw.get('name', '')}", full_width))
             for i, art in enumerate(arts):
                 art_name = lang_arts[i].get("name", f"Art {i+1}") if i < len(lang_arts) else f"Art {i+1}"
                 damage = str(art.get("damage", 0))
                 if art.get("bonus", False):
                     damage += '+'
-                all_headers.append(f"{art_name}: {damage}")
+                # calculate width taken by cost circles
+                cost = art.get("cost", {})
+                total_circles = sum(cost.values())
+                if total_circles > 0:
+                    circles_width = circle_radius + (total_circles * circle_spacing) + 5
+                else:
+                    circles_width = 0
+                all_headers_with_widths.append((f"{art_name}: {damage}", full_width - circles_width))
             if extra:
-                all_headers.append("[Extra]")
+                all_headers_with_widths.append(("[Extra]", full_width))
 
-            # find header font size that fits all headers
+            # find header font size that fits all headers within their available widths
             header_font_size = self._font_size
-            for header in all_headers:
+            needs_shrink = False
+            for header, max_w in all_headers_with_widths:
                 test_surface = self._font.render(header, True, (0, 0, 0))
-                if test_surface.get_width() > full_width:
-                    # need to shrink - find size that fits the longest header
-                    for size in range(self._font_size - 2, 16, -2):
-                        font = pygame.font.SysFont(self._font_name, size)
-                        if all(font.size(h)[0] <= full_width for h in all_headers):
-                            header_font_size = size
-                            break
+                if test_surface.get_width() > max_w:
+                    needs_shrink = True
                     break
+            if needs_shrink:
+                for size in range(self._font_size - 2, 16, -2):
+                    font = pygame.font.SysFont(self._font_name, size)
+                    if all(font.size(h)[0] <= max_w for h, max_w in all_headers_with_widths):
+                        header_font_size = size
+                        break
             header_font = pygame.font.SysFont(self._font_name, header_font_size)
 
             # collect all effect texts to find consistent effect font size
@@ -439,9 +477,6 @@ class GameDisplay:
                     y_offset += 10
 
             # render arts
-            circle_radius = 10
-            circle_spacing = 24
-
             for i, art in enumerate(arts):
                 # draw cost circles
                 cost = art.get("cost", {})

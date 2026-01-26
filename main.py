@@ -1,16 +1,16 @@
 from src.ui.display import GameDisplay
 from src.backend.cards import Card
 
-display = GameDisplay('jp', 60)
+display = GameDisplay('en', 60)
 
 # add some test cards to hand (remove this once game logic is implemented)
 try:
-    display.hand_cards.append(Card("hBP03-011", 'C', "ブースターパック「エリートスパーク」"))
-    display.hand_cards.append(Card("hBP03-014", 'RR', "ブースターパック「エリートスパーク」"))
-    display.hand_cards.append(Card("hY01-001", 'C', "ブースターパック「エリートスパーク」"))
-    display.hand_cards.append(Card("hBP03-009", 'C', "ブースターパック「エリートスパーク」"))
-    display.hand_cards.append(Card("hBP03-001", 'OUR', "ブースターパック「エリートスパーク」"))
-    display.hand_cards.append(Card("hBP03-084", 'S', "ブースターパック「エリートスパーク」"))
+    display.hand_cards.append(Card("hBP03-011", 'C', "Booster Pack – Elite Spark"))
+    display.hand_cards.append(Card("hBP03-014", 'RR', "Booster Pack – Elite Spark"))
+    display.hand_cards.append(Card("hY01-001", 'C', "Booster Pack – Elite Spark"))
+    display.hand_cards.append(Card("hBP03-009", 'C', "Booster Pack – Elite Spark"))
+    display.hand_cards.append(Card("hBP03-001", 'OSR', "Booster Pack – Elite Spark"))
+    display.hand_cards.append(Card("hBP03-084", 'S', "Booster Pack – Elite Spark"))
 except ValueError:
     pass  # cards not found
 

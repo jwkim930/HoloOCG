@@ -31,10 +31,10 @@ class Card:
             raise ValueError(f"invalid language: {lang}")
         rarities = self.data[lang]["rarities"]
         cardsets = self.data[lang]["cardset"]
-        images = self.datas[lang]["image"]
+        images = self.data[lang]["images"]
         for i in range(len(self.data[lang]["rarities"])):
             if self.rarity == rarities[i] and self.cardset == cardsets[i]:
-                return os.path.abspath(images[i])
+                return os.path.join(ROOT_DIR, images[i])
         return None
 
 
