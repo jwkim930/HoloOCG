@@ -37,8 +37,6 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     soup = BeautifulSoup(page.content, 'html.parser')
 
     info = soup.find('div', class_='info').find('dl')
-    oshi_skill = soup.find('div', class_='oshi skill')
-    sp_skill = soup.find('div', class_='sp skill')
 
     color_alt_to_name = {
         "白": "white",
@@ -47,7 +45,8 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
         "青": "blue",
         "紫": "purple",
         "黄": "yellow",
-        "◇": "neutral"
+        "◇": "neutral",
+        "青赤": "blue&red"
     }
 
     keyword_alt_to_name = {
@@ -108,6 +107,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                     result["life"] = int(sib.text.strip())
 
             # skill info
+            oshi_skill = soup.find('div', class_='oshi skill')
             result["skill_powers"] = {}
             text = oshi_skill.contents[1].text.strip()
             i = text.index(']')
@@ -122,6 +122,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             result[language]["skills"]["oshi"]["name"] = text[i+1:j]
             result[language]["skills"]["oshi"]["effect"] = text[j:]
 
+            sp_skill = soup.find('div', class_='sp skill')
             text = sp_skill.contents[1].text.strip()
             i = text.index(']')
             j = text.index('[', i)
@@ -355,7 +356,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             case "support":
                 filename = os.path.join("cards", "support", filename)
             case "cheer":
-                filename = os.path.join("card", "cheer", filename)
+                filename = os.path.join("cards", "cheer", filename)
     else:
         filename = os.path.join(save, filename)
 
@@ -363,7 +364,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
     if not save or os.path.commonprefix([os.path.abspath(save), ROOT_DIR]):
         # leave only the relative project path for image
         img_filename = os.path.relpath(os.path.abspath(img_filename), ROOT_DIR)
-    result[language]["images"] = [img_filename]
+    result[language]["images"] = [img_filename] * len(result[language]["cardset"])
 
     if not os.path.isfile(filename):
         with open(filename, 'w', encoding='utf-8') as f:
@@ -401,7 +402,8 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                         for k in ["tags", "keywords", "arts", "extra"]:
                             assert result[language][k] == old_result[language][k], f"data with key {k} have different value"
                     case "support" | "cheer":
-                        assert result[language]["effect"] == old_result[language]["effect"], "data with key effect have different value"
+                        # ignore whitespace for checks
+                        assert "".join(result[language]["effect"].split()) == "".join(old_result[language]["effect"].split()), "data with key effect have different value"
                 # check for duplicates
                 i = 0
                 while i < len(result[language]["rarities"]):
@@ -434,10 +436,48 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                     f.write(json.dumps(old_result, indent=2, ensure_ascii=False))
                     print(f"{len(result[language]["rarities"])} new language data added")
 
-    sleep(1)  # to reduce server load
+    sleep(0.5)  # to reduce server load
+
+def scrape_from_list(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save: str = None, from_file: str = None):
+    """
+    Scrape card information and image from a search result.
+    The scraped data are saved as files.
+    The cards in the search result MUST contain ONLY ONE card type,
+    it will crash midway otherwise.
+    It seems that only the first 15 cards are retrieved,
+    so keep the list length modest.
+    It seems like some EN pages have typos, so collect JP data first.
+
+    :param url: The URL of the search result.
+    :param mode: The card type to scrape for.
+    :param save: The directory to save the files in. If set to None (default),
+                 It will be saved to the appropriate folders in data.
+                 Cannot be None if called outside the file.
+    :param from_file: If set to a file path, url is ignored and the list is loaded
+                      from an HTML file instead. Use if it's impossible to make
+                      a list that's short enough.
+    """
+    if from_file is None:
+        page = requests.get(url).content
+    else:
+        with open(from_file, 'r', encoding='utf-8') as f:
+            page = f.read()
+    soup = BeautifulSoup(page, 'html.parser')
+    assert soup.find('div', class_='info') is None, "the url is probably for a card, not a search result"
+    card_list = soup.find('ul', class_="cardlist-Result_List cardlist-Result_List_Gallery")
+    assert card_list is not None, "no card found in the search result"
+    print(f"{len(card_list.find_all('li'))} cards found")
+    for li in card_list.find_all('li'):
+        card_url = li.find('a').get('href')
+        if EN_ROOT in url:
+            card_url = EN_ROOT + card_url
+        else:
+            card_url = JP_ROOT + card_url
+        scrape(card_url, mode, save)
 
 
 if __name__ == "__main__":
-    link = "https://hololive-official-cardgame.com/cardlist/?id=567&keyword=hBP03-003&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://en.hololive-official-cardgame.com/cardlist/cardsearch/?keyword=&attribute%5B%5D=all&expansion_name=hBP03&card_kind%5B%5D=Cheer&rare%5B%5D=all&bloom_level%5B%5D=all&parallel%5B%5D=all"
     test_directory = os.getcwd()
-    scrape(link, "oshi")
+    # scrape(link, "holomem")
+    scrape_from_list(link, "cheer")

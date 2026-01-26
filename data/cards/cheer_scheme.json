@@ -1,7 +1,7 @@
 {
   "id": "string",
   "type": "cheer",
-  "color": "white|green|red|blue|purple|yellow|neutral",
+  "color": "white|green|red|blue|purple|yellow|neutral|blue&red",
   "en": {
     "name": "string",
     "cardset": [

@@ -1,7 +1,7 @@
 {
   "id": "string",
   "type": "oshi",
-  "color": "white|green|red|blue|purple|yellow|neutral",
+  "color": "white|green|red|blue|purple|yellow|neutral|blue&red",
   "life": 0,
   "skill_powers": {
     "oshi": 0,

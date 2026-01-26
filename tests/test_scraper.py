@@ -3,7 +3,7 @@ import os
 import shutil
 import json
 
-from data.scraper import scrape
+from data.scraper import scrape, scrape_from_list
 from definitions import ROOT_DIR
 from typing import Any
 
@@ -268,6 +268,25 @@ class TestOshi(MyTestCase):
             d = json.loads(f.read())
         self.assertTrue("jp" in d)
         self.assertTrue("en" in d)
+        self.assertScheme(d, oshi_scheme)
+
+    def test_from_list(self):
+        """
+        JP, 3 cards from search result
+        """
+        url = "https://hololive-official-cardgame.com/cardlist/cardsearch/?keyword=&attribute%5B%5D=%E8%B5%A4&expansion_name=hBP03&card_kind%5B%5D=%E6%8E%A8%E3%81%97%E3%83%9B%E3%83%AD%E3%83%A1%E3%83%B3&rare%5B%5D=all&bloom_level%5B%5D=all&parallel%5B%5D=all"
+        scrape_from_list(url, 'oshi', test_dir)
+        cardname = os.path.join(test_dir, "hBP03-003.json")
+        imagename_1 = os.path.join(test_dir, "hBP03-003_OSR.png")
+        imagename_2 = os.path.join(test_dir, "hBP03-003_OUR.png")
+        imagename_3 = os.path.join(test_dir, "hBP03-003_SEC.png")
+        self.assertTrue(os.path.isfile(cardname))
+        self.assertTrue(os.path.isfile(imagename_1))
+        self.assertTrue(os.path.isfile(imagename_2))
+        self.assertTrue(os.path.isfile(imagename_3))
+        with open(cardname, 'r', encoding='utf-8') as f:
+            d = json.loads(f.read())
+        self.assertTrue("jp" in d)
         self.assertScheme(d, oshi_scheme)
 
 
