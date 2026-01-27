@@ -1,0 +1,24 @@
+{
+  "oshi": {
+      "id": "string",
+      "rarity": "string",
+      "cardset": "string",
+      "count": 0
+  },
+  "main": [
+    {
+      "id": "string",
+      "rarity": "string",
+      "cardset": "string",
+      "count": 0
+    }
+  ],
+  "cheer": [
+    {
+      "id": "string",
+      "rarity": "string",
+      "cardset": "string",
+      "count": 0
+    }
+  ]
+}

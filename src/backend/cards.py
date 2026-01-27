@@ -15,9 +15,9 @@ class Card:
                         data = json.loads(f.read())
         if data is None:
             raise ValueError(f"card id {card_id} not found")
-        self.data = data
-        self.rarity = rarity
-        self.cardset = cardset
+        self.data: dict[str, dict | list | str | int | float | bool | None] = data
+        self.rarity: str = rarity
+        self.cardset: str = cardset
         self.card_type: str = data.get("type", "")  # oshi, holomem, support, cheer
 
     def get_image(self, lang: str) -> str | None:

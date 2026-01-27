@@ -1,5 +1,17 @@
 {
     "window_title": "Hololive Official Card Game",
+    "deck_builder_title": "デッキ編集",
+    "deck_oshi": "推しホロメン",
+    "deck_main": "デッキ",
+    "deck_cheer": "エールデッキ",
+    "deck_save": "保存",
+    "deck_load": "読込",
+    "deck_clear": "クリア",
+    "deck_back": "戻る",
+    "deck_filter_all": "全て",
+    "deck_page": "{page}/{total}ページ",
+    "deck_no_cards": "カードがありません",
+    "deck_invalid": "デッキの構成が正しくありません",
     "select_card": "カードを選択して情報が見られます",
     "hand_empty": "手札がありません",
     "baton": "バトンタッチ:",
@@ -24,7 +36,7 @@
     "turn_end": "ターン終了",
     "turn_indicator": "ターン",
     "menu_start_game": "スタート",
-    "menu_build_deck": "デッキ管理",
+    "menu_build_deck": "デッキ構築",
     "menu_settings": "設定",
     "menu_exit": "終わる"
 }
