@@ -22,5 +22,9 @@
     "pile_archive": "Archive",
     "pile_count": "{count} card(s)",
     "turn_end": "End Turn",
-    "turn_indicator": "Turn Player"
+    "turn_indicator": "Turn Player",
+    "menu_start_game": "Start Game",
+    "menu_build_deck": "Build Deck",
+    "menu_settings": "Settings",
+    "menu_exit": "Exit"
 }

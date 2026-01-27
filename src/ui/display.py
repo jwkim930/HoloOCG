@@ -1,6 +1,7 @@
 import json
 import os
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Literal, Optional
 import ctypes
 
@@ -10,6 +11,12 @@ from definitions import ROOT_DIR
 from src.backend.cards import Card
 from src.backend.board import PlayerZone
 from src.backend.engine import GameEngine
+
+
+class GameState(Enum):
+    """Current state of the game display."""
+    MENU = auto()
+    GAME = auto()
 
 
 SlotType = Literal[
@@ -105,6 +112,10 @@ class GameDisplay:
         self._show_enlarged_card: bool = False
         self._turn_button_rect: Optional[pygame.Rect] = None
 
+        # game state
+        self._state: GameState = GameState.MENU
+        self._menu_button_rects: dict[str, pygame.Rect] = {}
+
         # calculated dimensions
         self.panel_width = self.width - self.BOARD_WIDTH
         self.info_panel_height = self.height - self.HAND_HEIGHT
@@ -113,6 +124,7 @@ class GameDisplay:
         self._board_image: Optional[pygame.Surface] = None
         self._card_back: Optional[pygame.Surface] = None
         self._cheer_back: Optional[pygame.Surface] = None
+        self._logo: Optional[pygame.Surface] = None
         self._card_image_cache: dict[str, pygame.Surface] = {}
         self._font: Optional[pygame.font.Font] = None
         self._small_font: Optional[pygame.font.Font] = None
@@ -148,6 +160,10 @@ class GameDisplay:
         cheer_back_path = os.path.join(ROOT_DIR, "data", "other_images", "cheer_back.png")
         self._card_back = pygame.image.load(card_back_path).convert_alpha()
         self._cheer_back = pygame.image.load(cheer_back_path).convert_alpha()
+
+        # load logo
+        logo_path = os.path.join(ROOT_DIR, "data", "other_images", "game_logo.png")
+        self._logo = pygame.image.load(logo_path).convert_alpha()
 
         # initialize fonts - meiryo supports both Japanese and English characters
         pygame.font.init()
@@ -1271,6 +1287,66 @@ class GameDisplay:
                 self.selected_pile_cards = None
                 return
 
+    def _draw_menu(self, screen: pygame.Surface):
+        """Draw the main menu screen."""
+        # background
+        screen.fill((30, 30, 40))
+
+        # draw logo centered in upper portion
+        if self._logo:
+            logo_scale = min(800 / self._logo.get_width(), 400 / self._logo.get_height())
+            scaled_width = int(self._logo.get_width() * logo_scale)
+            scaled_height = int(self._logo.get_height() * logo_scale)
+            scaled_logo = pygame.transform.scale(self._logo, (scaled_width, scaled_height))
+            logo_x = (self.width - scaled_width) // 2
+            logo_y = 100
+            screen.blit(scaled_logo, (logo_x, logo_y))
+
+        # menu buttons
+        button_width = 300
+        button_height = 60
+        button_spacing = 20
+        button_x = (self.width - button_width) // 2
+        start_y = 550
+
+        buttons = [
+            ("start_game", self._t("menu_start_game")),
+            ("build_deck", self._t("menu_build_deck")),
+            ("settings", self._t("menu_settings")),
+            ("exit", self._t("menu_exit")),
+        ]
+
+        for i, (key, label) in enumerate(buttons):
+            button_y = start_y + i * (button_height + button_spacing)
+            button_rect = pygame.Rect(button_x, button_y, button_width, button_height)
+            self._menu_button_rects[key] = button_rect
+
+            # draw button background
+            pygame.draw.rect(screen, (60, 60, 70), button_rect)
+            pygame.draw.rect(screen, (100, 100, 120), button_rect, 2)
+
+            # draw button text
+            text = self._render_text_fit(label, button_width - 20, (255, 255, 255), use_small=False)
+            text_rect = text.get_rect(center=button_rect.center)
+            screen.blit(text, text_rect)
+
+    def _handle_menu_click(self, pos: tuple[int, int]):
+        """Handle mouse click on the menu screen."""
+        x, y = pos
+
+        for key, rect in self._menu_button_rects.items():
+            if rect.collidepoint(x, y):
+                if key == "start_game":
+                    self._state = GameState.GAME
+                elif key == "build_deck":
+                    pass  # placeholder
+                elif key == "settings":
+                    pass  # placeholder
+                elif key == "exit":
+                    pygame.quit()
+                    raise SystemExit
+                return
+
     def run(self):
         """Main game loop."""
         if os.name == 'nt':   # ignore zoom level for Windows
@@ -1296,14 +1372,19 @@ class GameDisplay:
                     running = False
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:  # Left click
-                        self._handle_click(event.pos)
+                        if self._state == GameState.MENU:
+                            self._handle_menu_click(event.pos)
+                        elif self._state == GameState.GAME:
+                            self._handle_click(event.pos)
 
-            screen.fill((255, 255, 255))
-
-            self._draw_board(screen)
-            self._draw_info_panel(screen)
-            self._draw_hand(screen)
-            self._draw_enlarged_card(screen)
+            if self._state == GameState.MENU:
+                self._draw_menu(screen)
+            elif self._state == GameState.GAME:
+                screen.fill((255, 255, 255))
+                self._draw_board(screen)
+                self._draw_info_panel(screen)
+                self._draw_hand(screen)
+                self._draw_enlarged_card(screen)
 
             pygame.display.update()
             clock.tick(self.fps)

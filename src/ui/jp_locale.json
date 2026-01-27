@@ -22,5 +22,9 @@
     "pile_archive": "アーカイブ",
     "pile_count": "{count}枚",
     "turn_end": "ターン終了",
-    "turn_indicator": "ターン"
+    "turn_indicator": "ターン",
+    "menu_start_game": "スタート",
+    "menu_build_deck": "デッキ管理",
+    "menu_settings": "設定",
+    "menu_exit": "終わる"
 }
