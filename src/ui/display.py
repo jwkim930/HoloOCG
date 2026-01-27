@@ -24,17 +24,28 @@ class GameDisplay:
     # board zone card sizes (width, height)
     ZONE_CARD_SIZE = (76, 114)
 
+    # color map for card colors (used for cheers, costs, etc.)
+    COLOR_RGB_MAP = {
+        "white": (180, 180, 180),
+        "green": (0, 140, 0),
+        "red": (180, 0, 0),
+        "blue": (0, 60, 180),
+        "purple": (120, 0, 160),
+        "yellow": (180, 160, 0),
+        "neutral": (80, 80, 80),
+    }
+
     # zone positions relative to player's half (x, y, width, height)
     # y=0 is top of player's board half
-    ZONE_LIFE = (25, 20, 76, 114)
-    ZONE_CHEER_DECK = (25, 200, 76, 114)
+    ZONE_LIFE = (37, 30, 76, 114)
+    ZONE_CHEER_DECK = (21, 230, 76, 114)
     ZONE_COLLAB = (195, 36, 76, 114)
     ZONE_CENTER = (332, 36, 76, 114)
     ZONE_OSHI = (476, 38, 76, 114)
     ZONE_BACK = (250, 225, 270, 100)  # area for up to 5 back holomems
-    ZONE_HOLO_POWER = (600, 20, 76, 114)
-    ZONE_DECK = (600, 120, 76, 114)
-    ZONE_ARCHIVE = (600, 220, 76, 114)
+    ZONE_HOLO_POWER = (607, -1, 76, 114)
+    ZONE_DECK = (623, 110, 76, 114)
+    ZONE_ARCHIVE = (623, 232, 76, 114)
 
     def __init__(self, engine: GameEngine, fps: int):
         if fps <= 0:
@@ -300,30 +311,43 @@ class GameDisplay:
         return None
 
     def _draw_card_back(self, screen: pygame.Surface, x: int, y: int,
-                         width: int, height: int, is_cheer: bool = False):
+                         width: int, height: int, is_cheer: bool = False, sideways: bool = False):
         """Draw a face-down card (card back image)."""
         back_img = self._cheer_back if is_cheer else self._card_back
-        scaled = pygame.transform.scale(back_img, (width, height))
-        screen.blit(scaled, (x, y))
+        if sideways:
+            # scale to rotated dimensions, then rotate 90 degrees
+            scaled = pygame.transform.scale(back_img, (height, width))
+            rotated = pygame.transform.rotate(scaled, 90)
+            screen.blit(rotated, (x, y))
+        else:
+            scaled = pygame.transform.scale(back_img, (width, height))
+            screen.blit(scaled, (x, y))
 
     def _draw_pile_with_count(self, screen: pygame.Surface, cards: list,
                                x: int, y: int, width: int, height: int,
-                               face_down: bool = True, is_cheer: bool = False):
+                               face_down: bool = True, is_cheer: bool = False, sideways: bool = False):
         """Draw a pile of cards with count overlay."""
         if not cards:
             return
 
         if face_down:
-            self._draw_card_back(screen, x, y, width, height, is_cheer)
+            self._draw_card_back(screen, x, y, width, height, is_cheer, sideways)
         else:
             # show top card face-up
             top_card = cards[-1]
-            card_img = self._get_card_image(top_card, width, height)
-            if card_img:
-                screen.blit(card_img, (x, y))
+            if sideways:
+                card_img = self._get_card_image(top_card, height, width)
+                if card_img:
+                    rotated = pygame.transform.rotate(card_img, 90)
+                    screen.blit(rotated, (x, y))
+                else:
+                    self._draw_card_back(screen, x, y, width, height, is_cheer, sideways)
             else:
-                # show card back as placeholder
-                self._draw_card_back(screen, x, y, width, height)
+                card_img = self._get_card_image(top_card, width, height)
+                if card_img:
+                    screen.blit(card_img, (x, y))
+                else:
+                    self._draw_card_back(screen, x, y, width, height)
 
         # draw count if more than 1
         if len(cards) > 1:
@@ -362,12 +386,31 @@ class GameDisplay:
             z_text = z_font.render("Resting...", True, (255, 255, 255))
             screen.blit(z_text, (x + 12, y + 30))
 
-        # draw attached cheer count
+        # draw attached cheers as colored circles at bottom of card
         attached = slot.get("attached_cheers", [])
         if attached:
-            cheer_font = pygame.font.SysFont(self._font_name, 14)
-            cheer_text = cheer_font.render(f"♪{len(attached)}", True, (255, 200, 0))
-            screen.blit(cheer_text, (x + 2, y + height - 18))
+            circle_radius = 10
+            circle_y = y + height - circle_radius - 4  # 4px from bottom edge
+            padding = 3
+            available_width = width - 2 * padding
+
+            num_cheers = len(attached)
+            if num_cheers <= 3:
+                # no overlap - center the circles
+                spacing = 23  # center-to-center
+                total_width = (num_cheers - 1) * spacing
+                start_x = x + width // 2 - total_width // 2
+            else:
+                # overlap circles
+                start_x = x + padding + circle_radius
+                spacing = (available_width - 2 * circle_radius) // (num_cheers - 1)
+
+            for i, cheer in enumerate(attached):
+                circle_x = start_x + i * spacing
+                cheer_color = cheer.data.get("color", "white")
+                rgb = self.COLOR_RGB_MAP.get(cheer_color, (180, 180, 180))
+                pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
+                pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
 
     def _draw_back_row(self, screen: pygame.Surface, back_slots: list,
                        zone_x: int, zone_y: int, zone_width: int, zone_height: int):
@@ -412,9 +455,10 @@ class GameDisplay:
             return zx, y_base + zy, zw, zh
 
         # face-down piles
+        # life and holo_power are displayed sideways (rotated 90 degrees)
         lx, ly, lw, lh = get_pos(self.ZONE_LIFE)
-        self._draw_pile_with_count(screen, zone.life, lx + (lw - small_w) // 2,
-                                   ly + (lh - small_h) // 2, small_w, small_h, face_down=True)
+        self._draw_pile_with_count(screen, zone.life, lx + (lw - small_h) // 2,
+                                   ly + (lh - small_w) // 2, small_h, small_w, face_down=True, is_cheer=True, sideways=True)
 
         cx, cy, cw, ch = get_pos(self.ZONE_CHEER_DECK)
         self._draw_pile_with_count(screen, zone.cheer_deck, cx + (cw - small_w) // 2,
@@ -425,8 +469,8 @@ class GameDisplay:
                                    dy + (dh - small_h) // 2, small_w, small_h, face_down=True)
 
         hx, hy, hw, hh = get_pos(self.ZONE_HOLO_POWER)
-        self._draw_pile_with_count(screen, zone.holo_power, hx + (hw - small_w) // 2,
-                                   hy + (hh - small_h) // 2, small_w, small_h, face_down=True)
+        self._draw_pile_with_count(screen, zone.holo_power, hx + (hw - small_h) // 2,
+                                   hy + (hh - small_w) // 2, small_h, small_w, face_down=True, sideways=True)
 
         # archive (face-up)
         ax, ay, aw, ah = get_pos(self.ZONE_ARCHIVE)
@@ -508,16 +552,7 @@ class GameDisplay:
 
         # card name (colored by card color)
         color = data.get("color", "")
-        color_rgb_map = {
-            "white": (180, 180, 180),
-            "green": (0, 140, 0),
-            "red": (180, 0, 0),
-            "blue": (0, 60, 180),
-            "purple": (120, 0, 160),
-            "yellow": (180, 160, 0),
-            "neutral": (80, 80, 80),
-        }
-        name_color = color_rgb_map.get(color, (0, 0, 0))
+        name_color = self.COLOR_RGB_MAP.get(color, (0, 0, 0))
         name = lang_data.get("name", "Unknown")
         name_text = self._render_text_fit(name, text_max_width, name_color, use_small=False)
         screen.blit(name_text, (info_x, y_offset))
@@ -548,7 +583,7 @@ class GameDisplay:
                 circle_radius = 8
                 circle_spacing = 20
                 for color_name, count in baton.items():
-                    rgb = color_rgb_map.get(color_name, (140, 140, 140))
+                    rgb = self.COLOR_RGB_MAP.get(color_name, (140, 140, 140))
                     for _ in range(count):
                         pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
                         pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
@@ -674,7 +709,7 @@ class GameDisplay:
                 circle_x = panel_x + 10 + circle_radius
                 circle_y = y_offset + header_height // 2
                 for color_name, count in cost.items():
-                    rgb = color_rgb_map.get(color_name, (140, 140, 140))
+                    rgb = self.COLOR_RGB_MAP.get(color_name, (140, 140, 140))
                     for _ in range(count):
                         pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
                         pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
@@ -692,7 +727,7 @@ class GameDisplay:
                 # render tokkou (color critical) after damage
                 tokkou = art.get("tokkou", {})
                 if tokkou.get("damage"):
-                    tokkou_color = color_rgb_map.get(tokkou.get("color", ""), (140, 140, 140))
+                    tokkou_color = self.COLOR_RGB_MAP.get(tokkou.get("color", ""), (140, 140, 140))
                     tokkou_text = header_font.render(f" +{tokkou['damage']}", True, tokkou_color)
                     screen.blit(tokkou_text, (text_x + art_header.get_width(), y_offset))
 
