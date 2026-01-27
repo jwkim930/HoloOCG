@@ -312,13 +312,24 @@ class GameDisplay:
         return None
 
     def _draw_card_back(self, screen: pygame.Surface, x: int, y: int,
-                         width: int, height: int, is_cheer: bool = False, sideways: bool = False):
+                         width: int, height: int, is_cheer: bool = False,
+                         sideways: bool = False, upsidedown: bool = False):
         """Draw a face-down card (card back image)."""
         back_img = self._cheer_back if is_cheer else self._card_back
-        if sideways:
+        if sideways and upsidedown:
+            # scale to rotated dimensions, then rotate 270 degrees
+            scaled = pygame.transform.scale(back_img, (height, width))
+            rotated = pygame.transform.rotate(scaled, 270)
+            screen.blit(rotated, (x, y))
+        elif sideways:
             # scale to rotated dimensions, then rotate 90 degrees
             scaled = pygame.transform.scale(back_img, (height, width))
             rotated = pygame.transform.rotate(scaled, 90)
+            screen.blit(rotated, (x, y))
+        elif upsidedown:
+            # scale to original dimensions, then rotate 180 degrees
+            scaled = pygame.transform.scale(back_img, (width, height))
+            rotated = pygame.transform.rotate(scaled, 180)
             screen.blit(rotated, (x, y))
         else:
             scaled = pygame.transform.scale(back_img, (width, height))
@@ -326,23 +337,38 @@ class GameDisplay:
 
     def _draw_pile_with_count(self, screen: pygame.Surface, cards: list,
                                x: int, y: int, width: int, height: int,
-                               face_down: bool = True, is_cheer: bool = False, sideways: bool = False):
+                               face_down: bool = True, is_cheer: bool = False,
+                               sideways: bool = False, upsidedown: bool = False):
         """Draw a pile of cards with count overlay."""
         if not cards:
             return
 
         if face_down:
-            self._draw_card_back(screen, x, y, width, height, is_cheer, sideways)
+            self._draw_card_back(screen, x, y, width, height, is_cheer, sideways, upsidedown)
         else:
             # show top card face-up
             top_card = cards[-1]
+            if sideways and upsidedown:
+                card_img = self._get_card_image(top_card, height, width)
+                if card_img:
+                    rotated = pygame.transform.rotate(card_img, 270)
+                    screen.blit(rotated, (x, y))
+                else:
+                    self._draw_card_back(screen, x, y, width, height, is_cheer, sideways, upsidedown)
             if sideways:
                 card_img = self._get_card_image(top_card, height, width)
                 if card_img:
                     rotated = pygame.transform.rotate(card_img, 90)
                     screen.blit(rotated, (x, y))
                 else:
-                    self._draw_card_back(screen, x, y, width, height, is_cheer, sideways)
+                    self._draw_card_back(screen, x, y, width, height, is_cheer, sideways, upsidedown)
+            elif upsidedown:
+                card_img = self._get_card_image(top_card, width, height)
+                if card_img:
+                    rotated = pygame.transform.rotate(card_img, 180)
+                    screen.blit(rotated, (x, y))
+                else:
+                    self._draw_card_back(screen, x, y, width, height, is_cheer, sideways, upsidedown)
             else:
                 card_img = self._get_card_image(top_card, width, height)
                 if card_img:
@@ -352,17 +378,17 @@ class GameDisplay:
 
         # draw count if more than 1
         if len(cards) > 1:
-            count_font = pygame.font.SysFont(self._font_name, 16)
+            count_font = pygame.font.SysFont(self._font_name, 24)
             count_text = count_font.render(str(len(cards)), True, (255, 255, 255))
             # background circle for count
             count_x = x + width - 12
             count_y = y + height - 12
-            pygame.draw.circle(screen, (0, 0, 0), (count_x, count_y), 10)
+            pygame.draw.circle(screen, (0, 0, 0), (count_x, count_y), 15)
             text_rect = count_text.get_rect(center=(count_x, count_y))
             screen.blit(count_text, text_rect)
 
     def _draw_holomem_slot(self, screen: pygame.Surface, slot: dict | None,
-                           x: int, y: int, width: int, height: int, resting: bool = False):
+                           x: int, y: int, width: int, height: int, is_player: bool, resting: bool = False):
         """Draw a holomem in a stage slot with attached cheers."""
         if slot is None:
             return
@@ -373,9 +399,13 @@ class GameDisplay:
 
         card_img = self._get_card_image(card, width, height)
         if card_img:
-            screen.blit(card_img, (x, y))
+            if is_player:
+                screen.blit(card_img, (x, y))
+            else:
+                screen.blit(pygame.transform.rotate(card_img, 180), (x, y))
+
         else:
-            self._draw_card_back(screen, x, y, width, height)
+            self._draw_card_back(screen, x, y, width, height, upsidedown=not is_player)
 
         # draw resting indicator (dimmed overlay)
         if resting:
@@ -384,7 +414,10 @@ class GameDisplay:
             screen.blit(overlay, (x, y))
             # resting indicator
             rest_text = self._render_text_fit("Resting...", self.ZONE_CARD_SIZE[0] - 15, (255, 255, 255))
-            screen.blit(rest_text, (x + 12, y + 30))
+            if is_player:
+                screen.blit(rest_text, (x + 12, y + 30))
+            else:
+                screen.blit(pygame.transform.rotate(rest_text, 180), (x + 12, y + 110))
 
         # draw attached cheers as colored circles at bottom of card
         attached = slot.get("attached_cheers", [])
@@ -413,7 +446,7 @@ class GameDisplay:
                 pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
 
     def _draw_back_row(self, screen: pygame.Surface, back_slots: list,
-                       zone_x: int, zone_y: int, zone_width: int, zone_height: int):
+                       zone_x: int, zone_y: int, zone_width: int, zone_height: int, is_player: bool):
         """Draw the back row holomems with overlap if needed."""
         # filter out empty slots
         filled_slots = [(i, slot) for i, slot in enumerate(back_slots) if slot is not None]
@@ -438,7 +471,7 @@ class GameDisplay:
         for idx, (slot_idx, slot) in enumerate(filled_slots):
             card_x = start_x + idx * spacing
             resting = slot.get("resting", False)
-            self._draw_holomem_slot(screen, slot, card_x, card_y, card_width, card_height, resting)
+            self._draw_holomem_slot(screen, slot, card_x, card_y, card_width, card_height, is_player, resting)
 
     def _draw_player_zones(self, screen: pygame.Surface, zone, y_base: int, flipped: bool = False):
         """Draw all zones for one player."""
@@ -458,35 +491,37 @@ class GameDisplay:
         # life and holo_power are displayed sideways (rotated 90 degrees)
         lx, ly, lw, lh = get_pos(self.ZONE_LIFE)
         self._draw_pile_with_count(screen, zone.life, lx + (lw - small_h) // 2,
-                                   ly + (lh - small_w) // 2, small_h, small_w, face_down=True, is_cheer=True, sideways=True)
+                                   ly + (lh - small_w) // 2, small_h, small_w, face_down=True, is_cheer=True,
+                                   sideways=True, upsidedown=flipped)
 
         cx, cy, cw, ch = get_pos(self.ZONE_CHEER_DECK)
         self._draw_pile_with_count(screen, zone.cheer_deck, cx + (cw - small_w) // 2,
-                                   cy + (ch - small_h) // 2, small_w, small_h, face_down=True, is_cheer=True)
+                                   cy + (ch - small_h) // 2, small_w, small_h, face_down=True, is_cheer=True, upsidedown=flipped)
 
         dx, dy, dw, dh = get_pos(self.ZONE_DECK)
         self._draw_pile_with_count(screen, zone.main_deck, dx + (dw - small_w) // 2,
-                                   dy + (dh - small_h) // 2, small_w, small_h, face_down=True)
+                                   dy + (dh - small_h) // 2, small_w, small_h, face_down=True, upsidedown=flipped)
 
         hx, hy, hw, hh = get_pos(self.ZONE_HOLO_POWER)
         self._draw_pile_with_count(screen, zone.holo_power, hx + (hw - small_h) // 2,
-                                   hy + (hh - small_w) // 2, small_h, small_w, face_down=True, sideways=True)
+                                   hy + (hh - small_w) // 2, small_h, small_w, face_down=True,
+                                   sideways=True, upsidedown=flipped)
 
         # archive (face-up)
         ax, ay, aw, ah = get_pos(self.ZONE_ARCHIVE)
         self._draw_pile_with_count(screen, zone.archive, ax + (aw - small_w) // 2,
-                                   ay + (ah - small_h) // 2, small_w, small_h, face_down=False)
+                                   ay + (ah - small_h) // 2, small_w, small_h, face_down=False, upsidedown=flipped)
 
         # stage positions
         collab_x, collab_y, collab_w, collab_h = get_pos(self.ZONE_COLLAB)
         self._draw_holomem_slot(screen, zone.collab,
                                 collab_x + (collab_w - med_w) // 2,
-                                collab_y + (collab_h - med_h) // 2, med_w, med_h)
+                                collab_y + (collab_h - med_h) // 2, med_w, med_h, not flipped)
 
         center_x, center_y, center_w, center_h = get_pos(self.ZONE_CENTER)
         self._draw_holomem_slot(screen, zone.center,
                                 center_x + (center_w - med_w) // 2,
-                                center_y + (center_h - med_h) // 2, med_w, med_h)
+                                center_y + (center_h - med_h) // 2, med_w, med_h, not flipped)
 
         # oshi (no attached cheers, just show the card)
         oshi_x, oshi_y, oshi_w, oshi_h = get_pos(self.ZONE_OSHI)
@@ -495,11 +530,14 @@ class GameDisplay:
             draw_x = oshi_x + (oshi_w - med_w) // 2
             draw_y = oshi_y + (oshi_h - med_h) // 2
             if oshi_img:
-                screen.blit(oshi_img, (draw_x, draw_y))
+                if flipped:
+                    screen.blit(pygame.transform.rotate(oshi_img, 180), (draw_x, draw_y))
+                else:
+                    screen.blit(oshi_img, (draw_x, draw_y))
 
         # back row
         back_x, back_y, back_w, back_h = get_pos(self.ZONE_BACK)
-        self._draw_back_row(screen, zone.back, back_x, back_y, back_w, back_h)
+        self._draw_back_row(screen, zone.back, back_x, back_y, back_w, back_h, not flipped)
 
     def _draw_board(self, screen: pygame.Surface):
         """Draw the game board on the left side."""
@@ -609,9 +647,11 @@ class GameDisplay:
             subtype_key = data.get("subtype", "")
             subtype = self._t(f"subtype_{subtype_key}") if subtype_key else ""
             limited = self._t("limited") if data.get("limited") else ""
-            sub_text = self._render_text_fit(f"{subtype} {limited}".strip(), text_max_width, (80, 80, 80))
+            sub_text = self._render_text_fit(subtype, text_max_width, (80, 80, 80))
+            limited_text = self._render_text_fit(limited, text_max_width, (150, 30, 30))
             screen.blit(sub_text, (info_x, y_offset))
-            y_offset += 40
+            screen.blit(limited_text, (info_x, y_offset + self._font_size))
+            y_offset += 80
 
         # below card image area - arts, skills, or effects
         y_offset = max(y_offset, self.INFO_CARD_HEIGHT + 20)
