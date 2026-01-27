@@ -1,6 +1,7 @@
 import json
 import os
 from typing import Optional
+import ctypes
 
 import pygame
 
@@ -11,18 +12,18 @@ from src.backend.engine import GameEngine
 
 class GameDisplay:
     # layout constants
-    WINDOW_SIZE_X = 1280
-    WINDOW_SIZE_Y = 720
-    BOARD_WIDTH = 720
-    BOARD_HALF_HEIGHT = 360
-    HAND_HEIGHT = 150
-    HAND_CARD_WIDTH = 93
-    HAND_PADDING = 10
-    INFO_CARD_WIDTH = 160
-    INFO_CARD_HEIGHT = 224
+    WINDOW_SIZE_X = 1920
+    WINDOW_SIZE_Y = 1080
+    BOARD_WIDTH = WINDOW_SIZE_Y
+    BOARD_HALF_HEIGHT = BOARD_WIDTH // 2
+    HAND_HEIGHT = 225
+    HAND_CARD_WIDTH = 140
+    HAND_PADDING = 15
+    INFO_CARD_WIDTH = 240
+    INFO_CARD_HEIGHT = 336
 
     # board zone card sizes (width, height)
-    ZONE_CARD_SIZE = (76, 114)
+    ZONE_CARD_SIZE = (114, 171)
 
     # color map for card colors (used for cheers, costs, etc.)
     COLOR_RGB_MAP = {
@@ -37,15 +38,15 @@ class GameDisplay:
 
     # zone positions relative to player's half (x, y, width, height)
     # y=0 is top of player's board half
-    ZONE_LIFE = (37, 30, 76, 114)
-    ZONE_CHEER_DECK = (21, 230, 76, 114)
-    ZONE_COLLAB = (195, 36, 76, 114)
-    ZONE_CENTER = (332, 36, 76, 114)
-    ZONE_OSHI = (476, 38, 76, 114)
-    ZONE_BACK = (250, 225, 270, 100)  # area for up to 5 back holomems
-    ZONE_HOLO_POWER = (607, -1, 76, 114)
-    ZONE_DECK = (623, 110, 76, 114)
-    ZONE_ARCHIVE = (623, 232, 76, 114)
+    ZONE_LIFE = (56, 45, 114, 171)
+    ZONE_CHEER_DECK = (31, 345, 114, 171)
+    ZONE_COLLAB = (293, 54, 114, 171)
+    ZONE_CENTER = (498, 54, 114, 171)
+    ZONE_OSHI = (712, 57, 114, 171)
+    ZONE_BACK = (445, 368, 270, 100)  # area for up to 5 back holomems
+    ZONE_HOLO_POWER = (911, -1, 114, 171)
+    ZONE_DECK = (935, 165, 114, 171)
+    ZONE_ARCHIVE = (935, 348, 114, 171)
 
     def __init__(self, engine: GameEngine, fps: int):
         if fps <= 0:
@@ -382,9 +383,8 @@ class GameDisplay:
             overlay.fill((0, 0, 0, 100))
             screen.blit(overlay, (x, y))
             # resting indicator
-            z_font = pygame.font.SysFont(self._font_name, 12)
-            z_text = z_font.render("Resting...", True, (255, 255, 255))
-            screen.blit(z_text, (x + 12, y + 30))
+            rest_text = self._render_text_fit("Resting...", self.ZONE_CARD_SIZE[0] - 15, (255, 255, 255))
+            screen.blit(rest_text, (x + 12, y + 30))
 
         # draw attached cheers as colored circles at bottom of card
         attached = slot.get("attached_cheers", [])
@@ -935,6 +935,15 @@ class GameDisplay:
 
     def run(self):
         """Main game loop."""
+        if os.name == 'nt':   # ignore zoom level for Windows
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except (AttributeError, OSError):
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except (AttributeError, OSError):
+                    pass
+
         pygame.init()
         screen = pygame.display.set_mode((self.width, self.height))
         pygame.display.set_caption(self._t("window_title"))
