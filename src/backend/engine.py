@@ -1,5 +1,5 @@
 from src.backend.player import Player
-from src.backend.board import Board
+from src.backend.board import Board, PlayerZone
 
 
 class GameEngine:
@@ -24,7 +24,7 @@ class GameEngine:
             return self.player
         return self.opponent
 
-    def get_current_zone(self):
+    def get_current_zone(self) -> PlayerZone:
         """Get the board zone for the current player."""
         if self.current_turn == "player":
             return self.board.player_zone
