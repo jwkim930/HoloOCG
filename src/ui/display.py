@@ -96,15 +96,14 @@ class GameDisplay:
         self.fps = fps
 
         # load locale
-        locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{self.lang.lower()}_locale.json")
-        with open(locale_path, 'r', encoding='utf-8') as f:
-            self._locale: dict[str, str] = json.load(f)
+        self._load_locale()
 
         # ui state only
         self.selected_card: Optional[Card] = None
         self.selected_pile: Optional[PileType] = None  # "main_deck", "cheer_deck", "life", "holo_power"
         self.selected_pile_cards: Optional[list[Card]] = None  # reference to the selected pile
         self._show_enlarged_card: bool = False
+        self._turn_button_rect: Optional[pygame.Rect] = None
 
         # calculated dimensions
         self.panel_width = self.width - self.BOARD_WIDTH
@@ -117,6 +116,19 @@ class GameDisplay:
         self._card_image_cache: dict[str, pygame.Surface] = {}
         self._font: Optional[pygame.font.Font] = None
         self._small_font: Optional[pygame.font.Font] = None
+
+    def _load_locale(self):
+        """Load locale file based on current language."""
+        locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{self.lang.lower()}_locale.json")
+        with open(locale_path, 'r', encoding='utf-8') as f:
+            self._locale: dict[str, str] = json.load(f)
+
+    def _update_language(self):
+        """Update language from current player and reload locale if changed."""
+        new_lang = self.engine.player.lang
+        if new_lang != self.lang:
+            self.lang = new_lang
+            self._load_locale()
 
     def _t(self, key: str, **kwargs) -> str:
         """Get localized text with optional format arguments."""
@@ -625,6 +637,59 @@ class GameDisplay:
         board = self.engine.board
         self._draw_player_zones(screen, board.opponent_zone, 0, flipped=True)
         self._draw_player_zones(screen, board.player_zone, board_half_height, flipped=False)
+
+        # draw turn button and indicator
+        self._draw_turn_button(screen)
+        self._draw_turn_indicator(screen)
+
+    def _draw_turn_indicator(self, screen: pygame.Surface):
+        """Draw a turn indicator label next to the current player's main deck."""
+        is_player_turn = self.engine.current_turn is self.engine.player
+
+        # get deck zone position
+        deck_x, deck_y, deck_w, deck_h = self.ZONE_DECK
+
+        text = self._render_text_fit(self._t("turn_indicator"), 100, (120, 114, 85))
+
+        if is_player_turn:
+            # player's deck: indicator to the left
+            y_base = self.BOARD_HALF_HEIGHT
+            indicator_x = deck_x - 20
+            indicator_y = y_base + deck_y + deck_h // 2 + 30
+            text_rect = text.get_rect(midright=(indicator_x, indicator_y))
+        else:
+            # opponent's deck (flipped): indicator to the right
+            flipped_x = self.BOARD_WIDTH - deck_x - deck_w
+            indicator_x = flipped_x + deck_w + 20
+            indicator_y = (self.BOARD_HALF_HEIGHT - deck_y - deck_h) + deck_h // 2 - 30
+            text_rect = text.get_rect(midleft=(indicator_x, indicator_y))
+
+        # draw ellipse background
+        padding_x = 10
+        padding_y = 5
+        ellipse_rect = text_rect.inflate(padding_x * 2, padding_y * 2)
+        pygame.draw.ellipse(screen, (24, 20, 10), ellipse_rect)
+        pygame.draw.ellipse(screen, (0, 0, 0), ellipse_rect, 2)
+
+        screen.blit(text, text_rect)
+
+    def _draw_turn_button(self, screen: pygame.Surface):
+        """Draw the turn switch button at the center of the board."""
+        button_width = 120
+        button_height = 40
+        button_x = (self.BOARD_WIDTH - button_width) // 2
+        button_y = self.BOARD_HALF_HEIGHT - button_height // 2
+
+        self._turn_button_rect = pygame.Rect(button_x, button_y, button_width, button_height)
+
+        # draw button background and border
+        pygame.draw.rect(screen, (60, 60, 60), self._turn_button_rect)
+        pygame.draw.rect(screen, (200, 200, 200), self._turn_button_rect, 2)
+
+        # draw button text
+        text = self._render_text_fit(self._t("turn_end"), button_width - 10, (255, 255, 255))
+        text_rect = text.get_rect(center=self._turn_button_rect.center)
+        screen.blit(text, text_rect)
 
     def _draw_pile_info_panel(self, screen: pygame.Surface, panel_x: int):
         """Draw info panel content for a selected pile."""
@@ -1148,6 +1213,12 @@ class GameDisplay:
         if hasattr(self, '_info_card_rect') and self._info_card_rect.collidepoint(x, y):
             if self.selected_card is not None:
                 self._show_enlarged_card = True
+            return
+
+        # check if click is on turn button
+        if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
+            self.engine.switch_turn()
+            self._update_language()
             return
 
         # check if click is on board area

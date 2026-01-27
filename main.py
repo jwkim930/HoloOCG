@@ -7,8 +7,8 @@ from src.backend.engine import GameEngine
 player = Player("Player 1", "jp")
 opponent = Player("Opponent", "en")
 
-# create game engine
-engine = GameEngine(player, opponent)
+# create game engine (test_mode=True allows playing both sides from one device)
+engine = GameEngine(player, opponent, test_mode=True)
 
 # add some test cards to hand (remove this once game logic is implemented)
 try:

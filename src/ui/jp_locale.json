@@ -20,5 +20,7 @@
     "pile_life": "ライフ",
     "pile_holo_power": "ホロパワー",
     "pile_archive": "アーカイブ",
-    "pile_count": "{count}枚"
+    "pile_count": "{count}枚",
+    "turn_end": "ターン終了",
+    "turn_indicator": "ターン"
 }
