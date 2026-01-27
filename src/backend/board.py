@@ -102,11 +102,24 @@ class PlayerZone:
         """
         if card.card_type != "holomem":
             raise ValueError(f"only holomem cards can be placed in back row, got {card.card_type}")
+        # there can be up to 6 holomems in field
+        holomem_count = 0
+        if self.center is not None:
+            holomem_count += 1
+        if self.collab is not None:
+            holomem_count += 1
+        empty_i = -1
         for i, slot in enumerate(self.back):
             if slot is None:
-                self.back[i] = BackHolomemSlot(card=card, attached_cheers=[], resting=resting)
-                return i
-        raise ValueError("back row is full")
+                if empty_i < 0:
+                    empty_i = i
+            else:
+                holomem_count += 1
+        if empty_i < 0 or holomem_count >= 6:
+            raise ValueError("back row is full")
+        else:
+            self.back[empty_i] = BackHolomemSlot(card=card, attached_cheers=[], resting=resting)
+            return empty_i
 
     def remove_from_back(self, card: Card) -> BackHolomemSlot | None:
         """

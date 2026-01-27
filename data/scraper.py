@@ -477,7 +477,7 @@ def scrape_from_list(url: str, mode: Literal['oshi', 'holomem', 'support', 'chee
 
 
 if __name__ == "__main__":
-    link = "https://en.hololive-official-cardgame.com/cardlist/cardsearch/?keyword=&attribute%5B%5D=all&expansion_name=hBP03&card_kind%5B%5D=Cheer&rare%5B%5D=all&bloom_level%5B%5D=all&parallel%5B%5D=all"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=505&keyword=%E3%82%B9%E3%82%BF%E3%83%83%E3%83%95&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    # scrape(link, "holomem")
-    scrape_from_list(link, "cheer")
+    scrape(link, "support")
+    # scrape_from_list(link, "cheer")

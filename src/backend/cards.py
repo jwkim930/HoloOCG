@@ -40,18 +40,6 @@ class Card:
         return None
 
 
-class OshiCard(Card):
-    pass
-
-
-class HolomemCard(Card):
-    pass
-
-
-class SupportCard(Card):
-    pass
-
-
 class Deck:
     """A deck of cards that can be shuffled and drawn from."""
 

@@ -13,5 +13,12 @@
     "subtype_event": "Event",
     "subtype_tool": "Tool",
     "subtype_mascot": "Mascot",
-    "subtype_fan": "Fan"
+    "subtype_fan": "Fan",
+    "resting": "Resting...",
+    "pile_main_deck": "Deck",
+    "pile_cheer_deck": "Cheer Deck",
+    "pile_life": "Life",
+    "pile_holo_power": "holo Power",
+    "pile_archive": "Archive",
+    "pile_count": "{count} card(s)"
 }

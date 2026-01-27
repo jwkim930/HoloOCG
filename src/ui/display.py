@@ -1,13 +1,51 @@
 import json
 import os
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Literal, Optional
 import ctypes
 
 import pygame
 
 from definitions import ROOT_DIR
 from src.backend.cards import Card
+from src.backend.board import PlayerZone
 from src.backend.engine import GameEngine
+
+
+SlotType = Literal[
+    "oshi", "center", "collab",
+    "back_0", "back_1", "back_2", "back_3", "back_4",
+    "archive", "main_deck", "cheer_deck", "life", "holo_power"
+]
+PileType = Literal["main_deck", "cheer_deck", "life", "holo_power", "archive"]
+
+
+@dataclass
+class BoardClickResult:
+    """Result of clicking on the board area."""
+    slot: SlotType
+    is_opponent: bool
+    zone: PlayerZone
+
+    # For card clicks
+    card: Optional[Card] = None
+    attached_cheers: list[Card] = field(default_factory=list)
+    back_index: Optional[int] = None  # for back row cards
+    resting: bool = False  # for back row cards
+
+    # For pile clicks
+    pile: Optional[list[Card]] = None
+    pile_name: Optional[PileType] = None
+
+    @property
+    def is_card(self) -> bool:
+        """True if this click result represents a card."""
+        return self.card is not None
+
+    @property
+    def is_pile(self) -> bool:
+        """True if this click result represents a face-down pile."""
+        return self.pile_name is not None
 
 
 class GameDisplay:
@@ -64,6 +102,8 @@ class GameDisplay:
 
         # ui state only
         self.selected_card: Optional[Card] = None
+        self.selected_pile: Optional[PileType] = None  # "main_deck", "cheer_deck", "life", "holo_power"
+        self.selected_pile_cards: Optional[list[Card]] = None  # reference to the selected pile
         self._show_enlarged_card: bool = False
 
         # calculated dimensions
@@ -335,6 +375,14 @@ class GameDisplay:
             scaled = pygame.transform.scale(back_img, (width, height))
             screen.blit(scaled, (x, y))
 
+    def _transform_zone_pos(self, zone_rect: tuple, y_base: int, flipped: bool) -> tuple:
+        """Transform zone position for player or opponent half."""
+        zx, zy, zw, zh = zone_rect
+        if flipped:
+            zx = self.BOARD_WIDTH - zx - zw
+            zy = self.BOARD_HALF_HEIGHT - zy - zh
+        return (zx, y_base + zy, zw, zh)
+
     def _draw_pile_with_count(self, screen: pygame.Surface, cards: list,
                                x: int, y: int, width: int, height: int,
                                face_down: bool = True, is_cheer: bool = False,
@@ -343,8 +391,12 @@ class GameDisplay:
         if not cards:
             return
 
+        selected = False
         if face_down:
             self._draw_card_back(screen, x, y, width, height, is_cheer, sideways, upsidedown)
+            # check if this pile is selected (by reference)
+            if cards is self.selected_pile_cards:
+                selected = True
         else:
             # show top card face-up
             top_card = cards[-1]
@@ -376,6 +428,15 @@ class GameDisplay:
                 else:
                     self._draw_card_back(screen, x, y, width, height)
 
+            # highlight if this pile or top card is selected
+            if cards is self.selected_pile_cards or top_card == self.selected_card:
+                selected = True
+
+        # highlight selected pile/card
+        if selected:
+            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
+            pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
+
         # draw count if more than 1
         if len(cards) > 1:
             count_font = pygame.font.SysFont(self._font_name, 24)
@@ -403,9 +464,13 @@ class GameDisplay:
                 screen.blit(card_img, (x, y))
             else:
                 screen.blit(pygame.transform.rotate(card_img, 180), (x, y))
-
         else:
             self._draw_card_back(screen, x, y, width, height, upsidedown=not is_player)
+
+        # highlight selected card
+        if card == self.selected_card:
+            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
+            pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
 
         # draw resting indicator (dimmed overlay)
         if resting:
@@ -413,11 +478,11 @@ class GameDisplay:
             overlay.fill((0, 0, 0, 100))
             screen.blit(overlay, (x, y))
             # resting indicator
-            rest_text = self._render_text_fit("Resting...", self.ZONE_CARD_SIZE[0] - 15, (255, 255, 255))
+            rest_text = self._render_text_fit(self._locale["resting"], self.ZONE_CARD_SIZE[0] - 15, (255, 255, 255))
             if is_player:
                 screen.blit(rest_text, (x + 12, y + 30))
             else:
-                screen.blit(pygame.transform.rotate(rest_text, 180), (x + 12, y + 110))
+                screen.blit(rest_text, (x + 12, y + 30))
 
         # draw attached cheers as colored circles at bottom of card
         attached = slot.get("attached_cheers", [])
@@ -496,7 +561,8 @@ class GameDisplay:
 
         cx, cy, cw, ch = get_pos(self.ZONE_CHEER_DECK)
         self._draw_pile_with_count(screen, zone.cheer_deck, cx + (cw - small_w) // 2,
-                                   cy + (ch - small_h) // 2, small_w, small_h, face_down=True, is_cheer=True, upsidedown=flipped)
+                                   cy + (ch - small_h) // 2, small_w, small_h, face_down=True, is_cheer=True,
+                                   upsidedown=flipped)
 
         dx, dy, dw, dh = get_pos(self.ZONE_DECK)
         self._draw_pile_with_count(screen, zone.main_deck, dx + (dw - small_w) // 2,
@@ -534,6 +600,10 @@ class GameDisplay:
                     screen.blit(pygame.transform.rotate(oshi_img, 180), (draw_x, draw_y))
                 else:
                     screen.blit(oshi_img, (draw_x, draw_y))
+            # highlight selected oshi
+            if zone.oshi == self.selected_card:
+                highlight_rect = pygame.Rect(draw_x - 2, draw_y - 2, med_w + 4, med_h + 4)
+                pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
 
         # back row
         back_x, back_y, back_w, back_h = get_pos(self.ZONE_BACK)
@@ -556,6 +626,32 @@ class GameDisplay:
         self._draw_player_zones(screen, board.opponent_zone, 0, flipped=True)
         self._draw_player_zones(screen, board.player_zone, board_half_height, flipped=False)
 
+    def _draw_pile_info_panel(self, screen: pygame.Surface, panel_x: int):
+        """Draw info panel content for a selected pile."""
+        is_cheer = self.selected_pile in ("cheer_deck", "life")  # archive, main_deck, holo_power use regular card back
+
+        y_offset = 10
+
+        # Draw card back image
+        back_img = self._cheer_back if is_cheer else self._card_back
+        scaled_back = pygame.transform.scale(back_img, (self.INFO_CARD_WIDTH, self.INFO_CARD_HEIGHT))
+        screen.blit(scaled_back, (panel_x + 10, y_offset))
+
+        # Info area to the right of card back
+        info_x = panel_x + self.INFO_CARD_WIDTH + 20
+        text_max_width = self.panel_width - self.INFO_CARD_WIDTH - 30
+
+        # Pile name
+        pile_name = self._t(f"pile_{self.selected_pile}")
+        name_text = self._render_text_fit(pile_name, text_max_width, (0, 0, 0), use_small=False)
+        screen.blit(name_text, (info_x, y_offset))
+        y_offset += 50
+
+        # Card count
+        count_text = self._t("pile_count", count=len(self.selected_pile_cards))
+        count_surface = self._render_text_fit(count_text, text_max_width, (80, 80, 80))
+        screen.blit(count_surface, (info_x, y_offset))
+
     def _draw_info_panel(self, screen: pygame.Surface):
         """Draw the info panel showing selected card details."""
         panel_x = self.BOARD_WIDTH
@@ -565,11 +661,15 @@ class GameDisplay:
         pygame.draw.rect(screen, (240, 240, 240), panel_rect)
         pygame.draw.rect(screen, (200, 200, 200), panel_rect, 2)
 
-        if self.selected_card is None:
-            # no card selected
+        if self.selected_card is None and self.selected_pile is None:
+            # no card or pile selected
             text = self._render_text_fit(self._t("select_card"), self.panel_width - 20, (128, 128, 128), use_small=False)
             text_rect = text.get_rect(center=(panel_x + self.panel_width // 2, self.info_panel_height // 2))
             screen.blit(text, text_rect)
+            return
+
+        if self.selected_pile is not None:
+            self._draw_pile_info_panel(screen, panel_x)
             return
 
         data = self.selected_card.data
@@ -924,6 +1024,117 @@ class GameDisplay:
             # show card back as placeholder
             self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
 
+    def _handle_board_click(self, x: int, y: int) -> BoardClickResult | None:
+        """
+        Handle click on the board area.
+
+        Returns a BoardClickResult with click info, or None if nothing was clicked.
+        """
+        # Determine if click is in player zone or opponent zone
+        if y >= self.BOARD_HALF_HEIGHT:
+            y_base = self.BOARD_HALF_HEIGHT
+            flipped = False
+            zone = self.engine.board.player_zone
+            is_opponent = False
+        else:
+            y_base = 0
+            flipped = True
+            zone = self.engine.board.opponent_zone
+            is_opponent = True
+
+        small_w, small_h = self.ZONE_CARD_SIZE
+
+        def check_slot_click(zone_rect: tuple) -> bool:
+            """Check if click hits a zone area."""
+            zx, zy, zw, zh = self._transform_zone_pos(zone_rect, y_base, flipped)
+            card_x = zx + (zw - small_w) // 2
+            card_y = zy + (zh - small_h) // 2
+            rect = pygame.Rect(card_x, card_y, small_w, small_h)
+            return rect.collidepoint(x, y)
+
+        def check_pile_click(zone_rect: tuple, sideways: bool = False) -> bool:
+            """Check if click hits a pile area."""
+            zx, zy, zw, zh = self._transform_zone_pos(zone_rect, y_base, flipped)
+            if sideways:
+                card_x = zx + (zw - small_h) // 2
+                card_y = zy + (zh - small_w) // 2
+                rect = pygame.Rect(card_x, card_y, small_h, small_w)
+            else:
+                card_x = zx + (zw - small_w) // 2
+                card_y = zy + (zh - small_h) // 2
+                rect = pygame.Rect(card_x, card_y, small_w, small_h)
+            return rect.collidepoint(x, y)
+
+        # Check oshi slot (face-up)
+        if zone.oshi and check_slot_click(self.ZONE_OSHI):
+            return BoardClickResult(slot="oshi", is_opponent=is_opponent, zone=zone,
+                                    card=zone.oshi)
+
+        # Check center slot (face-up)
+        if zone.center and check_slot_click(self.ZONE_CENTER):
+            return BoardClickResult(slot="center", is_opponent=is_opponent, zone=zone,
+                                    card=zone.center["card"],
+                                    attached_cheers=zone.center["attached_cheers"])
+
+        # Check collab slot (face-up)
+        if zone.collab and check_slot_click(self.ZONE_COLLAB):
+            return BoardClickResult(slot="collab", is_opponent=is_opponent, zone=zone,
+                                    card=zone.collab["card"],
+                                    attached_cheers=zone.collab["attached_cheers"])
+
+        # Check back row (face-up, may overlap - check rightmost first)
+        filled_slots = [(i, slot) for i, slot in enumerate(zone.back) if slot is not None]
+        if filled_slots:
+            card_width, card_height = self.ZONE_CARD_SIZE
+            zone_x, zone_y, zone_w, zone_h = self._transform_zone_pos(self.ZONE_BACK, y_base, flipped)
+            num_cards = len(filled_slots)
+
+            if num_cards <= 3:
+                total_width = num_cards * card_width
+                start_x = zone_x + (zone_w - total_width) // 2
+                spacing = card_width
+            else:
+                start_x = zone_x
+                spacing = (zone_w - card_width) // (num_cards - 1) if num_cards > 1 else 0
+
+            card_y = zone_y + (zone_h - card_height) // 2
+
+            for idx in range(num_cards - 1, -1, -1):
+                slot_idx, slot = filled_slots[idx]
+                card_x = start_x + idx * spacing
+                rect = pygame.Rect(card_x, card_y, card_width, card_height)
+                if rect.collidepoint(x, y):
+                    slot_name: SlotType = f"back_{slot_idx}"  # type: ignore
+                    return BoardClickResult(
+                        slot=slot_name, is_opponent=is_opponent, zone=zone,
+                        card=slot["card"], attached_cheers=slot["attached_cheers"],
+                        back_index=slot_idx, resting=slot.get("resting", False)
+                    )
+
+        # Check archive (face-up pile)
+        if zone.archive and check_pile_click(self.ZONE_ARCHIVE):
+            return BoardClickResult(slot="archive", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.archive, pile_name="archive")
+
+        # Check face-down piles
+        if zone.main_deck and check_pile_click(self.ZONE_DECK):
+            return BoardClickResult(slot="main_deck", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.main_deck, pile_name="main_deck")
+
+        if zone.cheer_deck and check_pile_click(self.ZONE_CHEER_DECK):
+            return BoardClickResult(slot="cheer_deck", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.cheer_deck, pile_name="cheer_deck")
+
+        if zone.life and check_pile_click(self.ZONE_LIFE, sideways=True):
+            return BoardClickResult(slot="life", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.life, pile_name="life")
+
+        if zone.holo_power and check_pile_click(self.ZONE_HOLO_POWER, sideways=True):
+            return BoardClickResult(slot="holo_power", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.holo_power, pile_name="holo_power")
+
+        return None
+
     def _handle_click(self, pos: tuple[int, int]):
         """Handle mouse click to select cards or toggle enlarged view."""
         x, y = pos
@@ -939,10 +1150,24 @@ class GameDisplay:
                 self._show_enlarged_card = True
             return
 
+        # check if click is on board area
+        if x < self.BOARD_WIDTH:
+            click_result = self._handle_board_click(x, y)
+            if click_result:
+                if click_result.is_card:
+                    self.selected_card = click_result.card
+                    self.selected_pile = None
+                    self.selected_pile_cards = None
+                elif click_result.is_pile:
+                    self.selected_pile = click_result.pile_name
+                    self.selected_pile_cards = click_result.pile
+                    self.selected_card = None
+            return
+
         hand_y = self.info_panel_height
 
         # check if click is in hand area
-        if x < self.BOARD_WIDTH or y < hand_y:
+        if y < hand_y:
             return
 
         if not self.engine.player.hand:
@@ -971,6 +1196,8 @@ class GameDisplay:
 
             if card_rect.collidepoint(x, y):
                 self.selected_card = self.engine.player.hand[i]
+                self.selected_pile = None
+                self.selected_pile_cards = None
                 return
 
     def run(self):

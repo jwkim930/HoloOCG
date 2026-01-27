@@ -1,6 +1,6 @@
 {
     "window_title": "Hololive Official Card Game",
-    "select_card": "カードを選択して情報を見られます",
+    "select_card": "カードを選択して情報が見られます",
     "hand_empty": "手札がありません",
     "baton": "バトンタッチ:",
     "limited": "LIMITED",
@@ -13,5 +13,12 @@
     "subtype_event": "イベント",
     "subtype_tool": "ツール",
     "subtype_mascot": "マスコット",
-    "subtype_fan": "ファン"
+    "subtype_fan": "ファン",
+    "resting": "お休み中…",
+    "pile_main_deck": "デッキ",
+    "pile_cheer_deck": "エールデッキ",
+    "pile_life": "ライフ",
+    "pile_holo_power": "ホロパワー",
+    "pile_archive": "アーカイブ",
+    "pile_count": "{count}枚"
 }
