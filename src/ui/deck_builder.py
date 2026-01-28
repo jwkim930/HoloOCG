@@ -1,6 +1,21 @@
 import json
 import os
+import sys
 from typing import Literal, Optional
+
+# Fix tkinter in venv on Windows - set TCL/TK paths before import
+if sys.platform == 'win32':
+    python_dir = os.path.dirname(sys.base_prefix)
+    if 'AppData' in sys.base_prefix:  # User install
+        python_dir = sys.base_prefix
+    tcl_path = os.path.join(python_dir, 'tcl', 'tcl8.6')
+    tk_path = os.path.join(python_dir, 'tcl', 'tk8.6')
+    if os.path.exists(tcl_path):
+        os.environ['TCL_LIBRARY'] = tcl_path
+        os.environ['TK_LIBRARY'] = tk_path
+
+import tkinter as tk
+from tkinter import filedialog
 
 import pygame
 
@@ -583,6 +598,44 @@ class DeckBuilder:
         elif section == "cheer":
             self.deck.remove_from_cheer(card_id)
 
+    def _save_deck(self):
+        """Open save dialog and save deck to selected file."""
+        root = tk.Tk()
+        root.withdraw()
+
+        default_dir = os.path.join(ROOT_DIR, "data", "decks")
+        os.makedirs(default_dir, exist_ok=True)
+
+        filepath = filedialog.asksaveasfilename(
+            initialdir=default_dir,
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+        )
+
+        root.destroy()
+
+        if filepath:
+            self.deck.save(filepath)
+
+    def load_deck(self):
+        """Open load dialog and load deck from selected file. Public for use by main game."""
+        root = tk.Tk()
+        root.withdraw()
+
+        default_dir = os.path.join(ROOT_DIR, "data", "decks")
+        os.makedirs(default_dir, exist_ok=True)
+
+        filepath = filedialog.askopenfilename(
+            initialdir=default_dir,
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+        )
+
+        root.destroy()
+
+        if filepath:
+            self.deck = DeckBuild.load(filepath)
+            self._deck_panel_page = 0
+
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         """Handle events. Returns 'back' to exit builder."""
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -629,11 +682,9 @@ class DeckBuilder:
                         self.deck.clear()
                         self._deck_panel_page = 0
                     elif button_name == "save":
-                        # TODO: Implement save dialog
-                        pass
+                        self._save_deck()
                     elif button_name == "load":
-                        # TODO: Implement load dialog
-                        pass
+                        self.load_deck()
                     return None
 
             # Check card grid clicks
