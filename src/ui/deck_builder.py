@@ -7,6 +7,7 @@ import pygame
 from definitions import ROOT_DIR
 from src.backend.cards import Card
 from src.backend.deck import DeckBuild, DeckEntry
+from src.ui.display_util import render_text_fit
 
 
 FilterType = Literal["all", "oshi", "holomem", "support", "cheer"]
@@ -69,7 +70,6 @@ class DeckBuilder:
         self._apply_filter()
 
         # UI state
-        self.selected_card: Optional[Card] = None
         self._filter_buttons: dict[FilterType, pygame.Rect] = {}
         self._card_rects: list[tuple[pygame.Rect, Card]] = []
         self._nav_buttons: dict[str, pygame.Rect] = {}
@@ -89,9 +89,12 @@ class DeckBuilder:
 
         # Fonts
         self._font_name = "Meiryo"
-        self._font = pygame.font.SysFont(self._font_name, 32)
-        self._small_font = pygame.font.SysFont(self._font_name, 24)
-        self._tiny_font = pygame.font.SysFont(self._font_name, 18)
+        self._font_size = 32
+        self._small_font_size = 24
+        self._tiny_font_size = 18
+        self._font = pygame.font.SysFont(self._font_name, self._font_size)
+        self._small_font = pygame.font.SysFont(self._font_name, self._small_font_size)
+        self._tiny_font = pygame.font.SysFont(self._font_name, self._tiny_font_size)
 
         self._load_assets()
 
@@ -191,25 +194,6 @@ class DeckBuilder:
 
         return None
 
-    def _render_text_fit(self, text: str, max_width: int, color: tuple, font: pygame.font.Font = None) -> pygame.Surface:
-        """Render text, shrinking font size if needed to fit within max_width."""
-        if font is None:
-            font = self._small_font
-
-        surface = font.render(text, True, color)
-        if surface.get_width() <= max_width:
-            return surface
-
-        # Shrink font until it fits
-        base_size = font.get_height()
-        for size in range(base_size - 2, 10, -2):
-            shrunk_font = pygame.font.SysFont(self._font_name, size)
-            surface = shrunk_font.render(text, True, color)
-            if surface.get_width() <= max_width:
-                return surface
-
-        return surface
-
     def _get_deck_panel_entries(self) -> list[DeckEntry]:
         """Get the deck entries for the current tab."""
         if self._deck_panel_tab == "main":
@@ -241,7 +225,7 @@ class DeckBuilder:
         self._deck_card_rects = []
 
         # Title
-        title = self._render_text_fit(self._t("deck_builder_title"), self.DECK_PANEL_WIDTH - 40, (255, 255, 255), self._font)
+        title = render_text_fit(self._t("deck_builder_title"), self.DECK_PANEL_WIDTH - 40, self._font_name, self._font_size, (255, 255, 255))
         self.screen.blit(title, (20, y_offset))
         y_offset += 50
 
@@ -265,7 +249,7 @@ class DeckBuilder:
         # Oshi label
         oshi_label = self._t("deck_oshi")
         oshi_count = "1/1" if self.deck.oshi else "0/1"
-        oshi_text = self._render_text_fit(f"{oshi_label}: {oshi_count}", self.DECK_PANEL_WIDTH - 40, (200, 200, 200))
+        oshi_text = render_text_fit(f"{oshi_label}: {oshi_count}", self.DECK_PANEL_WIDTH - 40, self._font_name, self._small_font_size, (200, 200, 200))
         self.screen.blit(oshi_text, (self._oshi_rect.right + 20, y_offset))
 
         y_offset += oshi_text.get_size()[1] + 5
@@ -276,7 +260,7 @@ class DeckBuilder:
             if card:
                 name = card.data.get(self.lang.lower(), {}).get("name", "")
                 if name:
-                    oshi_name_text = self._render_text_fit(name, self.DECK_PANEL_WIDTH - 10, (255, 255, 255), self._font)
+                    oshi_name_text = render_text_fit(name, self.DECK_PANEL_WIDTH - 10, self._font_name, self._font_size, (255, 255, 255))
                     self.screen.blit(oshi_name_text, (self._oshi_rect.right + 20, y_offset))
 
         y_offset += oshi_card_height + 5 - oshi_text.get_size()[1]
@@ -306,7 +290,7 @@ class DeckBuilder:
                 pygame.draw.rect(self.screen, (55, 55, 65), tab_rect)
                 pygame.draw.rect(self.screen, (80, 80, 90), tab_rect, 2)
 
-            text = self._render_text_fit(label, tab_width - 10, (200, 200, 200), self._tiny_font)
+            text = render_text_fit(label, tab_width - 10, self._font_name, self._tiny_font_size, (200, 200, 200))
             text_rect = text.get_rect(center=tab_rect.center)
             self.screen.blit(text, text_rect)
 
@@ -322,7 +306,7 @@ class DeckBuilder:
 
         if not page_entries:
             # Empty message
-            empty_text = self._render_text_fit(self._t("deck_no_cards"), self.DECK_PANEL_WIDTH - 40, (100, 100, 100))
+            empty_text = render_text_fit(self._t("deck_no_cards"), self.DECK_PANEL_WIDTH - 40, self._font_name, self._small_font_size, (100, 100, 100))
             empty_rect = empty_text.get_rect(center=(self.DECK_PANEL_WIDTH // 2, grid_start_y + grid_height // 2))
             self.screen.blit(empty_text, empty_rect)
         else:
@@ -352,7 +336,7 @@ class DeckBuilder:
                     # Draw count badge
                     if entry.count > 1:
                         count_text = self._tiny_font.render(f"x{entry.count}", True, (255, 255, 255))
-                        count_bg = pygame.Rect(card_x + self.DECK_PANEL_CARD_WIDTH - 28, card_y + 3, 25, 18)
+                        count_bg = pygame.Rect(card_x + self.DECK_PANEL_CARD_WIDTH - 28, card_y + 7, count_text.get_width(), 18)
                         pygame.draw.rect(self.screen, (0, 0, 0), count_bg)
                         self.screen.blit(count_text, (card_x + self.DECK_PANEL_CARD_WIDTH - 26, card_y + 3))
 
@@ -394,7 +378,7 @@ class DeckBuilder:
         clear_rect = pygame.Rect(20, self.WINDOW_HEIGHT - 50, self.DECK_PANEL_WIDTH - 40, 40)
         pygame.draw.rect(self.screen, (100, 50, 50), clear_rect)
         pygame.draw.rect(self.screen, (150, 80, 80), clear_rect, 2)
-        clear_text = self._render_text_fit(self._t("deck_clear"), clear_rect.width - 10, (255, 255, 255))
+        clear_text = render_text_fit(self._t("deck_clear"), clear_rect.width - 10, self._font_name, self._small_font_size, (255, 255, 255))
         text_rect = clear_text.get_rect(center=clear_rect.center)
         self.screen.blit(clear_text, text_rect)
         self._nav_buttons["clear"] = clear_rect
@@ -431,7 +415,7 @@ class DeckBuilder:
                 pygame.draw.rect(self.screen, (60, 60, 70), button_rect)
                 pygame.draw.rect(self.screen, (90, 90, 100), button_rect, 2)
 
-            text = self._render_text_fit(label, button_width - 10, (255, 255, 255))
+            text = render_text_fit(label, button_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
             text_rect = text.get_rect(center=button_rect.center)
             self.screen.blit(text, text_rect)
 
@@ -453,7 +437,7 @@ class DeckBuilder:
 
         if not page_cards:
             # No cards message
-            no_cards = self._render_text_fit(self._t("deck_no_cards"), grid_width, (128, 128, 128), self._font)
+            no_cards = render_text_fit(self._t("deck_no_cards"), grid_width, self._font_name, self._font_size, (128, 128, 128))
             text_rect = no_cards.get_rect(center=(self.DECK_PANEL_WIDTH + (self.WINDOW_WIDTH - self.DECK_PANEL_WIDTH) // 2,
                                                    self.FILTER_BAR_HEIGHT + grid_height // 2))
             self.screen.blit(no_cards, text_rect)
@@ -481,23 +465,18 @@ class DeckBuilder:
                 scaled = pygame.transform.scale(back_img, (self.CARD_WIDTH, self.CARD_HEIGHT))
                 self.screen.blit(scaled, (card_x, card_y))
 
-            # Highlight selected card
-            if card == self.selected_card:
-                highlight_rect = pygame.Rect(card_x - 2, card_y - 2, self.CARD_WIDTH + 4, self.CARD_HEIGHT + 4)
-                pygame.draw.rect(self.screen, (255, 200, 0), highlight_rect, 3)
-
             # Show count in deck
             count = self._get_deck_count(card)
             if count > 0:
                 count_text = self._small_font.render(f"x{count}", True, (255, 255, 255))
-                count_bg = pygame.Rect(card_x + self.CARD_WIDTH - 30, card_y + 5, 25, 20)
+                count_bg = pygame.Rect(card_x + self.CARD_WIDTH - 30, card_y + 5, count_text.get_width() + 2, count_text.get_height() - 10)
                 pygame.draw.rect(self.screen, (0, 0, 0, 180), count_bg)
-                self.screen.blit(count_text, (card_x + self.CARD_WIDTH - 28, card_y + 5))
+                self.screen.blit(count_text, (card_x + self.CARD_WIDTH - 28, card_y))
 
             # Draw card name below
             lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
             name = lang_data.get("name", card.data.get("id", ""))
-            name_text = self._render_text_fit(name, self.CARD_WIDTH, (200, 200, 200), self._tiny_font)
+            name_text = render_text_fit(name, self.CARD_WIDTH, self._font_name, self._tiny_font_size, (200, 200, 200))
             self.screen.blit(name_text, (card_x, card_y + self.CARD_HEIGHT + 5))
 
     def _draw_bottom_bar(self):
@@ -510,7 +489,7 @@ class DeckBuilder:
         # Page navigation
         total_pages = self._get_total_pages()
         page_text = self._t("deck_page", page=self.current_page + 1, total=total_pages)
-        page_surface = self._render_text_fit(page_text, 200, (200, 200, 200))
+        page_surface = render_text_fit(page_text, 200, self._font_name, self._small_font_size, (200, 200, 200))
 
         center_x = self.DECK_PANEL_WIDTH + (self.WINDOW_WIDTH - self.DECK_PANEL_WIDTH) // 2
         page_rect = page_surface.get_rect(center=(center_x, bar_y + self.BOTTOM_BAR_HEIGHT // 2))
@@ -538,7 +517,7 @@ class DeckBuilder:
         back_rect = pygame.Rect(self.DECK_PANEL_WIDTH + 20, bar_y + 10, 100, 40)
         pygame.draw.rect(self.screen, (70, 60, 60), back_rect)
         pygame.draw.rect(self.screen, (100, 90, 90), back_rect, 2)
-        back_text = self._render_text_fit(self._t("deck_back"), 90, (255, 255, 255))
+        back_text = render_text_fit(self._t("deck_back"), 90, self._font_name, self._small_font_size, (255, 255, 255))
         back_text_rect = back_text.get_rect(center=back_rect.center)
         self.screen.blit(back_text, back_text_rect)
         self._nav_buttons["back"] = back_rect
@@ -547,7 +526,7 @@ class DeckBuilder:
         save_rect = pygame.Rect(self.WINDOW_WIDTH - 130, bar_y + 10, 100, 40)
         pygame.draw.rect(self.screen, (60, 70, 60), save_rect)
         pygame.draw.rect(self.screen, (90, 100, 90), save_rect, 2)
-        save_text = self._render_text_fit(self._t("deck_save"), 90, (255, 255, 255))
+        save_text = render_text_fit(self._t("deck_save"), 90, self._font_name, self._small_font_size, (255, 255, 255))
         save_text_rect = save_text.get_rect(center=save_rect.center)
         self.screen.blit(save_text, save_text_rect)
         self._nav_buttons["save"] = save_rect
@@ -556,7 +535,7 @@ class DeckBuilder:
         load_rect = pygame.Rect(self.WINDOW_WIDTH - 240, bar_y + 10, 100, 40)
         pygame.draw.rect(self.screen, (60, 60, 70), load_rect)
         pygame.draw.rect(self.screen, (90, 90, 100), load_rect, 2)
-        load_text = self._render_text_fit(self._t("deck_load"), 90, (255, 255, 255))
+        load_text = render_text_fit(self._t("deck_load"), 90, self._font_name, self._small_font_size, (255, 255, 255))
         load_text_rect = load_text.get_rect(center=load_rect.center)
         self.screen.blit(load_text, load_text_rect)
         self._nav_buttons["load"] = load_rect
@@ -660,11 +639,7 @@ class DeckBuilder:
             # Check card grid clicks
             for card_rect, card in self._card_rects:
                 if card_rect.collidepoint(x, y):
-                    if self.selected_card == card:
-                        # Double click - add to deck
-                        self._add_card_to_deck(card)
-                    else:
-                        self.selected_card = card
+                    self._add_card_to_deck(card)
                     return None
 
             # Check deck card clicks (to remove)

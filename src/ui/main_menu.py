@@ -5,6 +5,7 @@ from typing import Optional
 import pygame
 
 from definitions import ROOT_DIR
+from src.ui.display_util import render_text_fit
 
 
 class MainMenu:
@@ -23,7 +24,8 @@ class MainMenu:
         # Cached assets
         self._logo: Optional[pygame.Surface] = None
         self._font_name = "Meiryo"
-        self._font = pygame.font.SysFont(self._font_name, 40)
+        self._font_size = 40
+        self._font = pygame.font.SysFont(self._font_name, self._font_size)
 
         self._load_assets()
 
@@ -44,21 +46,6 @@ class MainMenu:
         """Load menu assets."""
         logo_path = os.path.join(ROOT_DIR, "data", "other_images", "game_logo.png")
         self._logo = pygame.image.load(logo_path).convert_alpha()
-
-    def _render_text_fit(self, text: str, max_width: int, color: tuple) -> pygame.Surface:
-        """Render text, shrinking font size if needed to fit within max_width."""
-        surface = self._font.render(text, True, color)
-        if surface.get_width() <= max_width:
-            return surface
-
-        # Shrink font until it fits
-        for size in range(38, 10, -2):
-            font = pygame.font.SysFont(self._font_name, size)
-            surface = font.render(text, True, color)
-            if surface.get_width() <= max_width:
-                return surface
-
-        return surface
 
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         """Handle events. Returns button name if clicked, None otherwise."""
@@ -108,6 +95,6 @@ class MainMenu:
             pygame.draw.rect(screen, (100, 100, 120), button_rect, 2)
 
             # Draw button text
-            text = self._render_text_fit(label, button_width - 20, (255, 255, 255))
+            text = render_text_fit(label, button_width - 20, self._font_name, self._font_size, (255, 255, 255))
             text_rect = text.get_rect(center=button_rect.center)
             screen.blit(text, text_rect)

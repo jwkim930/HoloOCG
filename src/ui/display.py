@@ -13,6 +13,7 @@ from src.backend.board import PlayerZone
 from src.backend.engine import GameEngine
 from src.ui.deck_builder import DeckBuilder
 from src.ui.main_menu import MainMenu
+from src.ui.display_util import render_text_fit, find_consistent_font_size, render_text_wrapped
 
 
 class GameState(Enum):
@@ -172,24 +173,6 @@ class GameDisplay:
         self._font = pygame.font.SysFont(self._font_name, self._font_size)
         self._small_font = pygame.font.SysFont(self._font_name, self._small_font_size)
 
-    def _render_text_fit(self, text: str, max_width: int, color: tuple, use_small: bool = True) -> pygame.Surface:
-        """Render text, shrinking font size if needed to fit within max_width."""
-        base_size = self._small_font_size if use_small else self._font_size
-        font = self._small_font if use_small else self._font
-
-        surface = font.render(text, True, color)
-        if surface.get_width() <= max_width:
-            return surface
-
-        # shrink font until it fits
-        for size in range(base_size - 2, 10, -2):
-            font = pygame.font.SysFont(self._font_name, size)
-            surface = font.render(text, True, color)
-            if surface.get_width() <= max_width:
-                return surface
-
-        return surface
-
     def _split_text_for_wrap(self, text: str) -> list[str]:
         """Split text into wrappable units (words for English, characters for Japanese)."""
         units = []
@@ -227,136 +210,6 @@ class GameDisplay:
 
         return units
 
-    def _calc_wrapped_height(self, text: str, max_width: int, font_size: int) -> int:
-        """Calculate the height needed for wrapped text at a given font size."""
-        font = pygame.font.SysFont(self._font_name, font_size)
-        line_height = font.get_linesize()
-
-        units = self._split_text_for_wrap(text)
-        num_lines = 1
-        current_line = ""
-
-        for unit in units:
-            if unit == '\n':
-                # explicit newline - start new line
-                num_lines += 1
-                current_line = ""
-                continue
-            test_line = current_line + unit
-            test_width = font.size(test_line)[0]
-            if test_width <= max_width:
-                current_line = test_line
-            else:
-                if current_line:
-                    num_lines += 1
-                current_line = unit.lstrip()
-
-        return num_lines * line_height
-
-    def _find_consistent_font_size(self, texts: list[str], max_width: int, max_height: int,
-                                    header_count: int = 0, header_height: int = 45,
-                                    spacing: int = 10) -> int:
-        """Find the largest font size that fits all texts within max_height.
-
-        Args:
-            texts: list of effect/skill texts to display
-            max_width: maximum width for text
-            max_height: maximum total height available
-            header_count: number of headers (art/skill names) that take fixed space
-            header_height: height per header
-            spacing: spacing between sections
-        """
-        base_size = self._small_font_size
-        min_size = 12
-
-        # height used by headers and spacing
-        fixed_height = header_count * header_height + (len(texts) - 1) * spacing
-
-        for font_size in range(base_size, min_size - 1, -2):
-            total_text_height = sum(self._calc_wrapped_height(t, max_width, font_size) for t in texts if t)
-            if fixed_height + total_text_height <= max_height:
-                return font_size
-
-        return min_size
-
-    def _render_text_wrapped(self, text: str, max_width: int, color: tuple,
-                              use_small: bool = True, max_height: int = 0,
-                              font_size: int = 0) -> tuple[list[pygame.Surface], int]:
-        """Render text wrapped to multiple lines, shrinking font if needed.
-
-        Returns a tuple of (list of line surfaces, line height).
-        If font_size is specified, uses that size directly without auto-shrinking.
-        """
-        if font_size > 0:
-            # use specified font size
-            font = pygame.font.SysFont(self._font_name, font_size)
-            line_height = font.get_linesize()
-
-            units = self._split_text_for_wrap(text)
-            lines = []
-            current_line = ""
-
-            for unit in units:
-                if unit == '\n':
-                    # explicit newline - flush current line and start new
-                    if current_line:
-                        lines.append(font.render(current_line.strip(), True, color))
-                    else:
-                        lines.append(font.render("", True, color))
-                    current_line = ""
-                    continue
-                test_line = current_line + unit
-                test_surface = font.render(test_line, True, color)
-                if test_surface.get_width() <= max_width:
-                    current_line = test_line
-                else:
-                    if current_line:
-                        lines.append(font.render(current_line.strip(), True, color))
-                    current_line = unit.lstrip()
-
-            if current_line:
-                lines.append(font.render(current_line.strip(), True, color))
-
-            return lines, line_height
-
-        # auto-shrink mode
-        base_size = self._small_font_size if use_small else self._font_size
-        min_size = 12
-
-        for size in range(base_size, min_size - 1, -2):
-            font = pygame.font.SysFont(self._font_name, size)
-            line_height = font.get_linesize()
-
-            units = self._split_text_for_wrap(text)
-            lines = []
-            current_line = ""
-
-            for unit in units:
-                if unit == '\n':
-                    # explicit newline - flush current line and start new
-                    if current_line:
-                        lines.append(font.render(current_line.strip(), True, color))
-                    else:
-                        lines.append(font.render("", True, color))
-                    current_line = ""
-                    continue
-                test_line = current_line + unit
-                test_surface = font.render(test_line, True, color)
-                if test_surface.get_width() <= max_width:
-                    current_line = test_line
-                else:
-                    if current_line:
-                        lines.append(font.render(current_line.strip(), True, color))
-                    current_line = unit.lstrip()
-
-            if current_line:
-                lines.append(font.render(current_line.strip(), True, color))
-
-            total_height = len(lines) * line_height
-            if max_height <= 0 or total_height <= max_height:
-                return lines, line_height
-
-        return lines, line_height
 
     def _get_card_image(self, card: Card, width: int, height: int) -> Optional[pygame.Surface]:
         """Load and cache a scaled card image."""
@@ -505,7 +358,7 @@ class GameDisplay:
             overlay.fill((0, 0, 0, 100))
             screen.blit(overlay, (x, y))
             # resting indicator
-            rest_text = self._render_text_fit(self._locale["resting"], self.ZONE_CARD_SIZE[0] - 15, (255, 255, 255))
+            rest_text = render_text_fit(self._locale["resting"], self.ZONE_CARD_SIZE[0] - 15, self._font_name, self._small_font_size, (255, 255, 255))
             if is_player:
                 screen.blit(rest_text, (x + 12, y + 30))
             else:
@@ -664,7 +517,7 @@ class GameDisplay:
         # get deck zone position
         deck_x, deck_y, deck_w, deck_h = self.ZONE_DECK
 
-        text = self._render_text_fit(self._t("turn_indicator"), 100, (120, 114, 85))
+        text = render_text_fit(self._t("turn_indicator"), 100, self._font_name, self._small_font_size, (120, 114, 85))
 
         if is_player_turn:
             # player's deck: indicator to the left
@@ -702,7 +555,7 @@ class GameDisplay:
         pygame.draw.rect(screen, (200, 200, 200), self._turn_button_rect, 2)
 
         # draw button text
-        text = self._render_text_fit(self._t("turn_end"), button_width - 10, (255, 255, 255))
+        text = render_text_fit(self._t("turn_end"), button_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
         text_rect = text.get_rect(center=self._turn_button_rect.center)
         screen.blit(text, text_rect)
 
@@ -723,13 +576,13 @@ class GameDisplay:
 
         # Pile name
         pile_name = self._t(f"pile_{self.selected_pile}")
-        name_text = self._render_text_fit(pile_name, text_max_width, (0, 0, 0), use_small=False)
+        name_text = render_text_fit(pile_name, text_max_width, self._font_name, self._font_size, (0, 0, 0))
         screen.blit(name_text, (info_x, y_offset))
         y_offset += 50
 
         # Card count
         count_text = self._t("pile_count", count=len(self.selected_pile_cards))
-        count_surface = self._render_text_fit(count_text, text_max_width, (80, 80, 80))
+        count_surface = render_text_fit(count_text, text_max_width, self._font_name, self._small_font_size, (80, 80, 80))
         screen.blit(count_surface, (info_x, y_offset))
 
     def _draw_info_panel(self, screen: pygame.Surface):
@@ -743,7 +596,7 @@ class GameDisplay:
 
         if self.selected_card is None and self.selected_pile is None:
             # no card or pile selected
-            text = self._render_text_fit(self._t("select_card"), self.panel_width - 20, (128, 128, 128), use_small=False)
+            text = render_text_fit(self._t("select_card"), self.panel_width - 20, self._font_name, self._font_size, (128, 128, 128))
             text_rect = text.get_rect(center=(panel_x + self.panel_width // 2, self.info_panel_height // 2))
             screen.blit(text, text_rect)
             return
@@ -772,14 +625,14 @@ class GameDisplay:
         color = data.get("color", "")
         name_color = self.COLOR_RGB_MAP.get(color, (0, 0, 0))
         name = lang_data.get("name", "Unknown")
-        name_text = self._render_text_fit(name, text_max_width, name_color, use_small=False)
+        name_text = render_text_fit(name, text_max_width, self._font_name, self._font_size, name_color, )
         screen.blit(name_text, (info_x, y_offset))
         y_offset += 50
 
         # card type
         card_type_key = data.get("type", "")
         card_type = self._t(f"type_{card_type_key}") if card_type_key else ""
-        type_text = self._render_text_fit(card_type, text_max_width, (80, 80, 80))
+        type_text = render_text_fit(card_type, text_max_width, self._font_name, self._small_font_size, (80, 80, 80))
         screen.blit(type_text, (info_x, y_offset))
         y_offset += 40
 
@@ -787,7 +640,7 @@ class GameDisplay:
         if data.get("type") == "holomem":
             hp = data.get("hp", 0)
             level = data.get("level", "")
-            hp_text = self._render_text_fit(f"HP: {hp}  |  {level.capitalize()}", text_max_width, (0, 0, 0))
+            hp_text = render_text_fit(f"HP: {hp}  |  {level.capitalize()}", text_max_width, self._font_name, self._font_size, (0, 0, 0))
             screen.blit(hp_text, (info_x, y_offset))
             y_offset += 40
 
@@ -811,15 +664,15 @@ class GameDisplay:
             # tags (wrapped if too long)
             tags = [f"#{tag}" for tag in lang_data.get("tags", [])]
             if tags:
-                tag_lines, tag_line_height = self._render_text_wrapped(
-                    ', '.join(tags), text_max_width, (100, 100, 100))
+                tag_lines, tag_line_height = render_text_wrapped(
+                    ', '.join(tags), text_max_width, (100, 100, 100), self._font_name, font_size=self._small_font_size)
                 for line_surface in tag_lines:
                     screen.blit(line_surface, (info_x, y_offset))
                     y_offset += tag_line_height
 
         elif data.get("type") == "oshi":
             life = data.get("life", 0)
-            life_text = self._render_text_fit(f"LIFE: {life}", text_max_width, (0, 0, 0))
+            life_text = render_text_fit(f"LIFE: {life}", text_max_width, self._font_name, self._small_font_size, (0, 0, 0))
             screen.blit(life_text, (info_x, y_offset))
             y_offset += 40
 
@@ -827,10 +680,10 @@ class GameDisplay:
             subtype_key = data.get("subtype", "")
             subtype = self._t(f"subtype_{subtype_key}") if subtype_key else ""
             limited = self._t("limited") if data.get("limited") else ""
-            sub_text = self._render_text_fit(subtype, text_max_width, (80, 80, 80))
-            limited_text = self._render_text_fit(limited, text_max_width, (150, 30, 30))
+            sub_text = render_text_fit(subtype, text_max_width, self._font_name, self._font_size, (80, 80, 80))
+            limited_text = render_text_fit(limited, text_max_width, self._font_name, self._font_size, (150, 30, 30))
             screen.blit(sub_text, (info_x, y_offset))
-            screen.blit(limited_text, (info_x, y_offset + self._font_size))
+            screen.blit(limited_text, (info_x, y_offset + self._font_size + 10))
             y_offset += 80
 
         # below card image area - arts, skills, or effects
@@ -901,8 +754,8 @@ class GameDisplay:
             header_count = len(arts) + len(keywords) + (1 if extra else 0)
             header_height = header_font.get_linesize() + 5
             available_height = self.info_panel_height - y_offset - 10
-            effect_font_size = self._find_consistent_font_size(
-                all_effects, full_width, available_height,
+            effect_font_size = find_consistent_font_size(
+                all_effects, full_width, available_height, self._font_name, self._small_font_size,
                 header_count=header_count, header_height=header_height, spacing=10)
 
             # render keywords first (bloom/collab/gift)
@@ -915,8 +768,8 @@ class GameDisplay:
 
                 kw_effect = kw.get("effect", "")
                 if kw_effect:
-                    effect_lines, effect_line_height = self._render_text_wrapped(
-                        kw_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    effect_lines, effect_line_height = render_text_wrapped(
+                        kw_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
                     for line_surface in effect_lines:
                         screen.blit(line_surface, (panel_x + 10, y_offset))
                         y_offset += effect_line_height
@@ -955,8 +808,8 @@ class GameDisplay:
 
                 art_effect = lang_arts[i].get("effect", "") if i < len(lang_arts) else ""
                 if art_effect:
-                    effect_lines, effect_line_height = self._render_text_wrapped(
-                        art_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    effect_lines, effect_line_height = render_text_wrapped(
+                        art_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
                     for line_surface in effect_lines:
                         screen.blit(line_surface, (panel_x + 10, y_offset))
                         y_offset += effect_line_height
@@ -968,8 +821,8 @@ class GameDisplay:
                 screen.blit(extra_header, (panel_x + 10, y_offset))
                 y_offset += header_height
 
-                effect_lines, effect_line_height = self._render_text_wrapped(
-                    extra, full_width, (60, 60, 60), font_size=effect_font_size)
+                effect_lines, effect_line_height = render_text_wrapped(
+                    extra, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
                     y_offset += effect_line_height
@@ -982,8 +835,8 @@ class GameDisplay:
             # collect all skill effects to find consistent font size
             skill_effects = [skills.get(st, {}).get("effect", "") for st in ["oshi", "sp"]]
             available_height = self.info_panel_height - y_offset - 10
-            effect_font_size = self._find_consistent_font_size(
-                skill_effects, full_width, available_height,
+            effect_font_size = find_consistent_font_size(
+                skill_effects, full_width, available_height, self._font_name, self._small_font_size,
                 header_count=2, header_height=45, spacing=10)
 
             for skill_type in ["oshi", "sp"]:
@@ -991,15 +844,15 @@ class GameDisplay:
                 skill_name = skill.get("name", skill_type.upper())
                 skill_power = skill_powers.get(skill_type, 0)
                 # skill name + power (larger)
-                skill_header = self._render_text_fit(f"{skill_name} ({skill_power})", full_width, (0, 0, 0), use_small=False)
+                skill_header = render_text_fit(f"{skill_name} ({skill_power})", full_width, self._font_name, self._font_size, (0, 0, 0))
                 screen.blit(skill_header, (panel_x + 10, y_offset))
                 y_offset += 45
 
                 # skill effect (smaller, consistent size)
                 skill_effect = skill.get("effect", "")
                 if skill_effect:
-                    effect_lines, effect_line_height = self._render_text_wrapped(
-                        skill_effect, full_width, (60, 60, 60), font_size=effect_font_size)
+                    effect_lines, effect_line_height = render_text_wrapped(
+                        skill_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
                     for line_surface in effect_lines:
                         screen.blit(line_surface, (panel_x + 10, y_offset))
                         y_offset += effect_line_height
@@ -1010,8 +863,9 @@ class GameDisplay:
             effect = lang_data.get("effect", "")
             if effect:
                 available_height = self.info_panel_height - y_offset - 10
-                effect_lines, effect_line_height = self._render_text_wrapped(
-                    effect, full_width, (60, 60, 60), max_height=available_height)
+                effect_lines, effect_line_height = render_text_wrapped(
+                    effect, full_width, (60, 60, 60), self._font_name,
+                    max_height=available_height, font_size=self._font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
                     y_offset += effect_line_height
