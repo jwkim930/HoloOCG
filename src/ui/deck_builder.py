@@ -22,6 +22,7 @@ import pygame
 from definitions import ROOT_DIR
 from src.backend.cards import Card
 from src.backend.deck import DeckBuild, DeckEntry
+from src.ui.card_info_panel import CardInfoPanel
 from src.ui.display_util import render_text_fit
 
 
@@ -96,6 +97,9 @@ class DeckBuilder:
         self._deck_tab_buttons: dict[DeckPanelTab, pygame.Rect] = {}
         self._deck_panel_nav_buttons: dict[str, pygame.Rect] = {}
         self._oshi_rect: Optional[pygame.Rect] = None
+
+        # Info panel
+        self._info_panel = CardInfoPanel(lang, self.WINDOW_WIDTH, self.WINDOW_HEIGHT)
 
         # Cached images
         self._card_back: Optional[pygame.Surface] = None
@@ -638,8 +642,35 @@ class DeckBuilder:
 
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         """Handle events. Returns 'back' to exit builder."""
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+        if event.type == pygame.MOUSEBUTTONDOWN:
             x, y = event.pos
+
+            # If info panel is shown, any click dismisses it
+            if self._info_panel.is_visible():
+                self._info_panel.hide()
+                return None
+
+            # Handle right-click to show info panel
+            if event.button == 3:
+                # Check if right-clicking on a card in the choose panel
+                for card_rect, card in self._card_rects:
+                    if card_rect.collidepoint(x, y):
+                        self._info_panel.show(card)
+                        return None
+
+                # Check if right-clicking on a card in the deck panel
+                for card_rect, card_id, section in self._deck_card_rects:
+                    if card_rect.collidepoint(x, y):
+                        card = self._find_card_by_id(card_id)
+                        if card:
+                            self._info_panel.show(card)
+                        return None
+
+                return None
+
+            # Left-click handling (button == 1)
+            if event.button != 1:
+                return None
 
             # Check deck panel tab buttons
             for tab_type, rect in self._deck_tab_buttons.items():
@@ -707,3 +738,4 @@ class DeckBuilder:
         self._draw_filter_bar()
         self._draw_card_grid()
         self._draw_bottom_bar()
+        self._info_panel.draw(self.screen)

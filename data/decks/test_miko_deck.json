@@ -1,0 +1,102 @@
+{
+  "oshi": {
+    "id": "hBP03-003",
+    "rarity": "OSR",
+    "cardset": "ブースターパック「エリートスパーク」",
+    "count": 1
+  },
+  "main": [
+    {
+      "id": "hBP03-025",
+      "rarity": "C",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-026",
+      "rarity": "U",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-027",
+      "rarity": "C",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-028",
+      "rarity": "U",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-029",
+      "rarity": "R",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-030",
+      "rarity": "RR",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-098",
+      "rarity": "U",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-099",
+      "rarity": "C",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-107",
+      "rarity": "U",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-031",
+      "rarity": "C",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-032",
+      "rarity": "C",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-034",
+      "rarity": "RR",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-085",
+      "rarity": "U",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 2
+    }
+  ],
+  "cheer": [
+    {
+      "id": "hY03-003",
+      "rarity": "SY",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 10
+    },
+    {
+      "id": "hY03-001",
+      "rarity": "C",
+      "cardset": "ブースターパック「ブルーミングレディアンス」",
+      "count": 10
+    }
+  ]
+}
