@@ -1,5 +1,6 @@
 import json
 import os
+import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Literal, Optional
@@ -9,10 +10,12 @@ import pygame
 
 from definitions import ROOT_DIR
 from src.backend.cards import Card
-from src.backend.board import PlayerZone
+from src.backend.board import Board, PlayerZone
+from src.backend.deck import DeckEntry
 from src.backend.engine import GameEngine
 from src.ui.card_info_panel import CardInfoPanel
 from src.ui.deck_builder import DeckBuilder
+from src.ui.deck_selector import DeckSelector
 from src.ui.main_menu import MainMenu
 from src.ui.display_util import render_text_fit, find_consistent_font_size, render_text_wrapped
 
@@ -20,6 +23,7 @@ from src.ui.display_util import render_text_fit, find_consistent_font_size, rend
 class GameState(Enum):
     """Current state of the game display."""
     MENU = auto()
+    DECK_SELECT = auto()
     GAME = auto()
     DECK_BUILDER = auto()
 
@@ -121,6 +125,7 @@ class GameDisplay:
         self._state: GameState = GameState.MENU
         self._main_menu: Optional[MainMenu] = None
         self._deck_builder: Optional[DeckBuilder] = None
+        self._deck_selector: Optional[DeckSelector] = None
 
         # calculated dimensions
         self.panel_width = self.width - self.BOARD_WIDTH
@@ -897,7 +902,8 @@ class GameDisplay:
     def _handle_menu_action(self, action: str):
         """Handle menu button action."""
         if action == "start_game":
-            self._state = GameState.GAME
+            self._deck_selector = DeckSelector(self.lang)
+            self._state = GameState.DECK_SELECT
         elif action == "build_deck":
             self._deck_builder = DeckBuilder(None, self.lang)  # screen set later
             self._state = GameState.DECK_BUILDER
@@ -906,6 +912,47 @@ class GameDisplay:
         elif action == "exit":
             pygame.quit()
             raise SystemExit
+
+    def _expand_deck_entries(self, entries: list[DeckEntry]) -> list[Card]:
+        """Convert DeckEntry list to individual Card objects."""
+        cards = []
+        for entry in entries:
+            for _ in range(entry.count):
+                cards.append(Card(entry.id, entry.rarity, entry.cardset))
+        return cards
+
+    def _load_decks_and_start_game(self):
+        """Load the selected decks into the game board and start the game."""
+        player_deck = self._deck_selector.player_deck
+        opponent_deck = self._deck_selector.opponent_deck
+
+        # Reset board
+        self.engine.board = Board()
+        self.engine.player.hand.clear()
+        self.engine.opponent.hand.clear()
+
+        # Load and shuffle player decks
+        self.engine.board.player_zone.main_deck = self._expand_deck_entries(player_deck.main)
+        self.engine.board.player_zone.cheer_deck = self._expand_deck_entries(player_deck.cheer)
+
+        # Load and shuffle opponent decks
+        self.engine.board.opponent_zone.main_deck = self._expand_deck_entries(opponent_deck.main)
+        self.engine.board.opponent_zone.cheer_deck = self._expand_deck_entries(opponent_deck.cheer)
+
+        # Shuffle all decks
+        random.shuffle(self.engine.board.player_zone.main_deck)
+        random.shuffle(self.engine.board.player_zone.cheer_deck)
+        random.shuffle(self.engine.board.opponent_zone.main_deck)
+        random.shuffle(self.engine.board.opponent_zone.cheer_deck)
+
+        # Clear selection state
+        self.selected_card = None
+        self.selected_pile = None
+        self.selected_pile_cards = None
+
+        # Switch to game state
+        self._deck_selector = None
+        self._state = GameState.GAME
 
     def run(self):
         """Main game loop."""
@@ -937,6 +984,14 @@ class GameDisplay:
                             action = self._main_menu.handle_event(event)
                             if action:
                                 self._handle_menu_action(action)
+                    elif self._state == GameState.DECK_SELECT:
+                        if self._deck_selector:
+                            result = self._deck_selector.handle_event(event)
+                            if result == "back":
+                                self._state = GameState.MENU
+                                self._deck_selector = None
+                            elif result == "start":
+                                self._load_decks_and_start_game()
                     elif self._state == GameState.GAME:
                         if event.button == 1:  # Left click only for game
                             self._handle_click(event.pos)
@@ -946,9 +1001,16 @@ class GameDisplay:
                             if result == "back":
                                 self._state = GameState.MENU
                                 self._deck_builder = None
+                elif event.type == pygame.MOUSEWHEEL:
+                    if self._state == GameState.DECK_SELECT:
+                        if self._deck_selector:
+                            self._deck_selector.handle_event(event)
 
             if self._state == GameState.MENU:
                 self._main_menu.draw(screen)
+            elif self._state == GameState.DECK_SELECT:
+                if self._deck_selector:
+                    self._deck_selector.draw(screen)
             elif self._state == GameState.GAME:
                 screen.fill((255, 255, 255))
                 self._draw_board(screen)

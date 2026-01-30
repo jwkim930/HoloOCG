@@ -31,7 +31,7 @@ class CardInfoPanel:
     def __init__(self, lang: str, screen_width: int = 0, screen_height: int = 0,
                  panel_x: int = 0, panel_y: int = 0,
                  panel_width: int = 1000, panel_height: int = 700,
-                 card_width: int = 180, card_height: int = 252):
+                 card_width: int = 200, card_height: int = 280):
         self.lang = lang
         self.screen_width = screen_width
         self.screen_height = screen_height

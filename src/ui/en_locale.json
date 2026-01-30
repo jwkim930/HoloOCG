@@ -38,5 +38,11 @@
     "menu_start_game": "Start Game",
     "menu_build_deck": "Build Deck",
     "menu_settings": "Settings",
-    "menu_exit": "Exit"
+    "menu_exit": "Exit",
+    "deck_select_title": "Select Decks",
+    "deck_select_player": "Your Deck",
+    "deck_select_opponent": "Opponent Deck",
+    "deck_select_none": "No deck selected",
+    "deck_select_browse": "Browse",
+    "deck_select_start": "Start"
 }

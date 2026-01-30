@@ -38,5 +38,11 @@
     "menu_start_game": "スタート",
     "menu_build_deck": "デッキ構築",
     "menu_settings": "設定",
-    "menu_exit": "終わる"
+    "menu_exit": "終わる",
+    "deck_select_title": "デッキを選んでください",
+    "deck_select_player": "プレイヤー",
+    "deck_select_opponent": "相手",
+    "deck_select_none": "選択されていません",
+    "deck_select_browse": "ファイルを探す",
+    "deck_select_start": "始める"
 }
