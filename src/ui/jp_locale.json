@@ -44,5 +44,7 @@
     "deck_select_opponent": "相手",
     "deck_select_none": "選択されていません",
     "deck_select_browse": "ファイルを探す",
-    "deck_select_start": "始める"
+    "deck_select_start": "始める",
+    "deck_lang_mismatch_title": "言語エラー",
+    "deck_lang_mismatch_message": "このデッキは別の言語で作成されたため、読み込むことができません。"
 }

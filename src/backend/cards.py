@@ -5,7 +5,7 @@ import random
 from definitions import ROOT_DIR
 
 class Card:
-    def __init__(self, card_id: str, rarity: str, cardset: str):
+    def __init__(self, card_id: str, rarity: str, cardset: str, image_lang: str = ""):
         data = None
         walk_root = os.path.join(ROOT_DIR, "data", "cards")
         for dirpath, dirnames, filenames in os.walk(walk_root):
@@ -18,25 +18,42 @@ class Card:
         self.data: dict[str, dict | list | str | int | float | bool | None] = data
         self.rarity: str = rarity
         self.cardset: str = cardset
+        self.image_lang: str = image_lang
         self.card_type: str = data.get("type", "")  # oshi, holomem, support, cheer
 
-    def get_image(self, lang: str) -> str | None:
+    def get_image(self, lang: str = "") -> str | None:
         """
         Return the card's image name.
 
-        :param lang: The language for the image.
+        :param lang: Fallback language if self.image_lang doesn't match.
         :return: The full path for the card image file.
-                 None if no image could be found with the criteria
-                 (language, rarity, cardset)
+                 Uses self.image_lang first, falls back to lang parameter,
+                 then falls back to first image if no rarity/cardset match.
         """
-        if lang not in ['en', 'jp']:
-            raise ValueError(f"invalid language: {lang}")
-        rarities = self.data[lang]["rarities"]
-        cardsets = self.data[lang]["cardset"]
-        images = self.data[lang]["images"]
-        for i in range(len(self.data[lang]["rarities"])):
-            if self.rarity == rarities[i] and self.cardset == cardsets[i]:
-                return os.path.join(ROOT_DIR, images[i])
+        # Try self.image_lang first
+        if self.image_lang in ['en', 'jp']:
+            rarities = self.data[self.image_lang]["rarities"]
+            cardsets = self.data[self.image_lang]["cardset"]
+            images = self.data[self.image_lang]["images"]
+            for i in range(len(rarities)):
+                if self.rarity == rarities[i] and self.cardset == cardsets[i]:
+                    return os.path.join(ROOT_DIR, images[i])
+
+        # Fallback to lang parameter
+        if lang in ['en', 'jp']:
+            rarities = self.data[lang]["rarities"]
+            cardsets = self.data[lang]["cardset"]
+            images = self.data[lang]["images"]
+            for i in range(len(rarities)):
+                if self.rarity == rarities[i] and self.cardset == cardsets[i]:
+                    return os.path.join(ROOT_DIR, images[i])
+
+        # Fallback to first image in lang
+        if lang in ['en', 'jp']:
+            images = self.data[lang]["images"]
+            if images:
+                return os.path.join(ROOT_DIR, images[0])
+
         return None
 
 

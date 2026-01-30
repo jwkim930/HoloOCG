@@ -2,14 +2,20 @@ from dataclasses import dataclass, field
 from typing import Optional
 import json
 
+from src.backend.cards import Card
 
-@dataclass
+
 class DeckEntry:
     """Represents a card entry in a deck with its count."""
-    id: str
-    rarity: str
-    cardset: str
-    count: int
+
+    def __init__(self, card: Card, count: int = 1):
+        self.card = card
+        self.count = count
+
+    @property
+    def card_id(self) -> str:
+        """Get the card's ID."""
+        return self.card.data.get("id", "")
 
 
 @dataclass
@@ -18,6 +24,7 @@ class DeckBuild:
     oshi: Optional[DeckEntry] = None
     main: list[DeckEntry] = field(default_factory=list)
     cheer: list[DeckEntry] = field(default_factory=list)
+    lang: str = ""
 
     def main_count(self) -> int:
         """Get total number of cards in main deck."""
@@ -45,16 +52,17 @@ class DeckBuild:
     def get_main_card_count(self, card_id: str) -> int:
         """Get count of a specific card in main deck."""
         for entry in self.main:
-            if entry.id == card_id:
+            if entry.card_id == card_id:
                 return entry.count
         return 0
 
-    def add_to_main(self, card_id: str, rarity: str, cardset: str) -> bool:
+    def add_to_main(self, card: Card) -> bool:
         """Add a card to main deck.
 
         Returns:
             True if card was added, False if at limit (4 copies or 50 total)
         """
+        card_id = card.data.get("id", "")
         if self.main_count() >= 50:
             return False
         if self.get_main_card_count(card_id) >= 4:
@@ -62,11 +70,11 @@ class DeckBuild:
 
         # Find existing entry or create new one
         for entry in self.main:
-            if entry.id == card_id:
+            if entry.card_id == card_id:
                 entry.count += 1
                 return True
 
-        self.main.append(DeckEntry(id=card_id, rarity=rarity, cardset=cardset, count=1))
+        self.main.append(DeckEntry(card=card, count=1))
         return True
 
     def remove_from_main(self, card_id: str) -> bool:
@@ -76,29 +84,30 @@ class DeckBuild:
             True if card was removed, False if not found
         """
         for i, entry in enumerate(self.main):
-            if entry.id == card_id:
+            if entry.card_id == card_id:
                 entry.count -= 1
                 if entry.count <= 0:
                     self.main.pop(i)
                 return True
         return False
 
-    def add_to_cheer(self, card_id: str, rarity: str, cardset: str) -> bool:
+    def add_to_cheer(self, card: Card) -> bool:
         """Add a card to cheer deck.
 
         Returns:
             True if card was added, False if at limit (20 total)
         """
+        card_id = card.data.get("id", "")
         if self.cheer_count() >= 20:
             return False
 
         # Find existing entry or create new one
         for entry in self.cheer:
-            if entry.id == card_id:
+            if entry.card_id == card_id:
                 entry.count += 1
                 return True
 
-        self.cheer.append(DeckEntry(id=card_id, rarity=rarity, cardset=cardset, count=1))
+        self.cheer.append(DeckEntry(card=card, count=1))
         return True
 
     def remove_from_cheer(self, card_id: str) -> bool:
@@ -108,16 +117,16 @@ class DeckBuild:
             True if card was removed, False if not found
         """
         for i, entry in enumerate(self.cheer):
-            if entry.id == card_id:
+            if entry.card_id == card_id:
                 entry.count -= 1
                 if entry.count <= 0:
                     self.cheer.pop(i)
                 return True
         return False
 
-    def set_oshi(self, card_id: str, rarity: str, cardset: str) -> None:
+    def set_oshi(self, card: Card) -> None:
         """Set the oshi card (replaces any existing)."""
-        self.oshi = DeckEntry(id=card_id, rarity=rarity, cardset=cardset, count=1)
+        self.oshi = DeckEntry(card=card, count=1)
 
     def clear_oshi(self) -> None:
         """Remove the oshi card."""
@@ -132,18 +141,19 @@ class DeckBuild:
     def save(self, filepath: str) -> None:
         """Save deck to JSON file."""
         data = {
+            "lang": self.lang,
             "oshi": {
-                "id": self.oshi.id,
-                "rarity": self.oshi.rarity,
-                "cardset": self.oshi.cardset,
+                "id": self.oshi.card_id,
+                "rarity": self.oshi.card.rarity,
+                "cardset": self.oshi.card.cardset,
                 "count": self.oshi.count
             } if self.oshi else None,
             "main": [
-                {"id": e.id, "rarity": e.rarity, "cardset": e.cardset, "count": e.count}
+                {"id": e.card_id, "rarity": e.card.rarity, "cardset": e.card.cardset, "count": e.count}
                 for e in self.main
             ],
             "cheer": [
-                {"id": e.id, "rarity": e.rarity, "cardset": e.cardset, "count": e.count}
+                {"id": e.card_id, "rarity": e.card.rarity, "cardset": e.card.cardset, "count": e.count}
                 for e in self.cheer
             ]
         }
@@ -157,19 +167,18 @@ class DeckBuild:
             data = json.load(f)
 
         deck = cls()
+        deck.lang = data.get("lang", "")
         if data.get("oshi"):
-            deck.oshi = DeckEntry(
-                id=data["oshi"]["id"],
-                rarity=data["oshi"]["rarity"],
-                cardset=data["oshi"]["cardset"],
-                count=data["oshi"]["count"]
-            )
+            oshi_data = data["oshi"]
+            card = Card(oshi_data["id"], oshi_data["rarity"], oshi_data["cardset"], deck.lang)
+            deck.oshi = DeckEntry(card=card, count=oshi_data["count"])
+
         deck.main = [
-            DeckEntry(id=e["id"], rarity=e["rarity"], cardset=e["cardset"], count=e["count"])
+            DeckEntry(card=Card(e["id"], e["rarity"], e["cardset"], deck.lang), count=e["count"])
             for e in data.get("main", [])
         ]
         deck.cheer = [
-            DeckEntry(id=e["id"], rarity=e["rarity"], cardset=e["cardset"], count=e["count"])
+            DeckEntry(card=Card(e["id"], e["rarity"], e["cardset"], deck.lang), count=e["count"])
             for e in data.get("cheer", [])
         ]
         return deck

@@ -44,5 +44,7 @@
     "deck_select_opponent": "Opponent Deck",
     "deck_select_none": "No deck selected",
     "deck_select_browse": "Browse",
-    "deck_select_start": "Start"
+    "deck_select_start": "Start",
+    "deck_lang_mismatch_title": "Wrong Language",
+    "deck_lang_mismatch_message": "This deck cannot be loaded because it was created in a different language."
 }

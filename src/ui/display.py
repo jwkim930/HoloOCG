@@ -11,7 +11,6 @@ import pygame
 from definitions import ROOT_DIR
 from src.backend.cards import Card
 from src.backend.board import Board, PlayerZone
-from src.backend.deck import DeckEntry
 from src.backend.engine import GameEngine
 from src.ui.card_info_panel import CardInfoPanel
 from src.ui.deck_builder import DeckBuilder
@@ -234,22 +233,18 @@ class GameDisplay:
     def _get_card_image(self, card: Card, width: int, height: int) -> Optional[pygame.Surface]:
         """Load and cache a scaled card image."""
         card_id = card.data.get("id", "")
-        cache_key = f"{card_id}_{card.rarity}_{card.cardset}_{width}_{height}"
+        cache_key = f"{card_id}_{card.rarity}_{card.cardset}_{card.image_lang}_{width}_{height}"
 
         if cache_key in self._card_image_cache:
             return self._card_image_cache[cache_key]
 
-        # try to get image path, fall back to other language if not found
-        langs_to_try = [self.lang.lower(), "en" if self.lang.upper() == "JP" else "jp"]
-        for lang in langs_to_try:
-            img_path = card.get_image(lang)
-            if img_path and os.path.exists(img_path):
-                img = pygame.image.load(img_path).convert_alpha()
-                scaled = pygame.transform.scale(img, (width, height))
-                self._card_image_cache[cache_key] = scaled
-                return scaled
+        img_path = card.get_image(self.lang)   # fall back to player language if not found
+        if img_path and os.path.exists(img_path):
+            img = pygame.image.load(img_path).convert_alpha()
+            scaled = pygame.transform.scale(img, (width, height))
+            self._card_image_cache[cache_key] = scaled
+            return scaled
 
-        return None
 
     def _draw_card_back(self, screen: pygame.Surface, x: int, y: int,
                          width: int, height: int, is_cheer: bool = False,
@@ -913,14 +908,6 @@ class GameDisplay:
             pygame.quit()
             raise SystemExit
 
-    def _expand_deck_entries(self, entries: list[DeckEntry]) -> list[Card]:
-        """Convert DeckEntry list to individual Card objects."""
-        cards = []
-        for entry in entries:
-            for _ in range(entry.count):
-                cards.append(Card(entry.id, entry.rarity, entry.cardset))
-        return cards
-
     def _load_decks_and_start_game(self):
         """Load the selected decks into the game board and start the game."""
         player_deck = self._deck_selector.player_deck
@@ -931,13 +918,11 @@ class GameDisplay:
         self.engine.player.hand.clear()
         self.engine.opponent.hand.clear()
 
-        # Load and shuffle player decks
-        self.engine.board.player_zone.main_deck = self._expand_deck_entries(player_deck.main)
-        self.engine.board.player_zone.cheer_deck = self._expand_deck_entries(player_deck.cheer)
-
-        # Load and shuffle opponent decks
-        self.engine.board.opponent_zone.main_deck = self._expand_deck_entries(opponent_deck.main)
-        self.engine.board.opponent_zone.cheer_deck = self._expand_deck_entries(opponent_deck.cheer)
+        # Load decks (expand entries by count)
+        self.engine.board.player_zone.main_deck = [e.card for e in player_deck.main for _ in range(e.count)]
+        self.engine.board.player_zone.cheer_deck = [e.card for e in player_deck.cheer for _ in range(e.count)]
+        self.engine.board.opponent_zone.main_deck = [e.card for e in opponent_deck.main for _ in range(e.count)]
+        self.engine.board.opponent_zone.cheer_deck = [e.card for e in opponent_deck.cheer for _ in range(e.count)]
 
         # Shuffle all decks
         random.shuffle(self.engine.board.player_zone.main_deck)

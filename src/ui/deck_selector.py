@@ -214,6 +214,7 @@ class DeckSelector:
             screen, player_x, panel_y,
             self._t("deck_select_player"),
             self.player_deck_name,
+            self.player_deck.lang if self.player_deck else "",
             self._player_scroll,
             is_player=True
         )
@@ -224,6 +225,7 @@ class DeckSelector:
             screen, opponent_x, panel_y,
             self._t("deck_select_opponent"),
             self.opponent_deck_name,
+            self.opponent_deck.lang if self.opponent_deck else "",
             self._opponent_scroll,
             is_player=False
         )
@@ -232,7 +234,7 @@ class DeckSelector:
         self._draw_bottom_buttons(screen)
 
     def _draw_deck_panel(self, screen: pygame.Surface, x: int, y: int,
-                          title: str, selected_name: str, scroll: int, is_player: bool):
+                          title: str, selected_name: str, selected_lang: str, scroll: int, is_player: bool):
         """Draw a deck selection panel."""
         # Panel background
         panel_rect = pygame.Rect(x, y, self.PANEL_WIDTH, self.PANEL_HEIGHT)
@@ -253,7 +255,11 @@ class DeckSelector:
         # Selected deck indicator
         selected_y = y + 60
         if selected_name:
-            selected_text = render_text_fit(selected_name, self.PANEL_WIDTH - 40, self._font_name, 28, (100, 255, 100))
+            # Show name with language tag
+            display_text = selected_name
+            if selected_lang:
+                display_text = f"{selected_name} [{selected_lang.upper()}]"
+            selected_text = render_text_fit(display_text, self.PANEL_WIDTH - 40, self._font_name, 28, (100, 255, 100))
         else:
             selected_text = render_text_fit(self._t("deck_select_none"), self.PANEL_WIDTH - 40, self._font_name, 28, (150, 150, 150))
         selected_rect = selected_text.get_rect(centerx=x + self.PANEL_WIDTH // 2, y=selected_y)

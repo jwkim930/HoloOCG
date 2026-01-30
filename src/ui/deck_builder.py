@@ -15,7 +15,7 @@ if sys.platform == 'win32':
         os.environ['TK_LIBRARY'] = tk_path
 
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import pygame
 
@@ -101,6 +101,17 @@ class DeckBuilder:
         # Info panel
         self._info_panel = CardInfoPanel(lang, self.WINDOW_WIDTH, self.WINDOW_HEIGHT)
 
+        # Image selector state
+        self._image_selector_visible: bool = False
+        self._image_selector_card: Optional[Card] = None
+        self._image_selector_variants: list[tuple[str, str, str]] = []  # (rarity, cardset, image_path)
+        self._image_selector_rects: list[tuple[pygame.Rect, int]] = []  # (rect, variant_index)
+        self._image_selector_scroll: int = 0
+        self._image_selector_target_section: Optional[str] = None  # "oshi", "main", "cheer", or None for new card
+        self._image_selector_selected_idx: int = 0  # Currently selected variant index
+        self._image_selector_count: int = 1  # Number of copies to add
+        self._image_selector_add_rect: Optional[pygame.Rect] = None  # Add button rect
+
         # Cached images
         self._card_back: Optional[pygame.Surface] = None
         self._cheer_back: Optional[pygame.Surface] = None
@@ -160,7 +171,7 @@ class DeckBuilder:
                         cardsets = lang_data.get("cardset", [""])
                         rarity = rarities[0] if rarities else ""
                         cardset = cardsets[0] if cardsets else ""
-                        card = Card(card_id, rarity, cardset)
+                        card = Card(card_id, rarity, cardset, self.lang)
                         self.all_cards.append(card)
                     except (ValueError, json.JSONDecodeError):
                         continue
@@ -254,12 +265,22 @@ class DeckBuilder:
         self._oshi_rect = pygame.Rect(20, y_offset, oshi_card_width, oshi_card_height)
 
         if self.deck.oshi:
-            card = self._find_card_by_id(self.deck.oshi.id)
-            if card:
-                card_img = self._get_card_image(card, oshi_card_width, oshi_card_height)
-                if card_img:
-                    self.screen.blit(card_img, self._oshi_rect.topleft)
-                self._deck_card_rects.append((self._oshi_rect, self.deck.oshi.id, "oshi"))
+            card = self.deck.oshi.card
+            card_img = self._get_card_image(card, oshi_card_width, oshi_card_height)
+            if card_img:
+                self.screen.blit(card_img, self._oshi_rect.topleft)
+            self._deck_card_rects.append((self._oshi_rect, self.deck.oshi.card_id, "oshi"))
+
+            # Draw image variant indicator if oshi has multiple images
+            variants = self._get_image_variants(card)
+            if len(variants) > 1:
+                indicator_size = 24
+                indicator_rect = pygame.Rect(self._oshi_rect.x + 3, self._oshi_rect.y + 3, indicator_size, indicator_size)
+                pygame.draw.rect(self.screen, (60, 60, 80), indicator_rect)
+                pygame.draw.rect(self.screen, (100, 100, 140), indicator_rect, 1)
+                num_text = self._small_font.render(str(len(variants)), True, (200, 200, 255))
+                num_rect = num_text.get_rect(center=indicator_rect.center)
+                self.screen.blit(num_text, num_rect)
         else:
             # Draw empty slot placeholder
             pygame.draw.rect(self.screen, (40, 40, 50), self._oshi_rect)
@@ -275,12 +296,11 @@ class DeckBuilder:
 
         # Oshi name
         if self.deck.oshi:
-            card = self._find_card_by_id(self.deck.oshi.id)
-            if card:
-                name = card.data.get(self.lang.lower(), {}).get("name", "")
-                if name:
-                    oshi_name_text = render_text_fit(name, self.DECK_PANEL_WIDTH - 10, self._font_name, self._font_size, (255, 255, 255))
-                    self.screen.blit(oshi_name_text, (self._oshi_rect.right + 20, y_offset))
+            card = self.deck.oshi.card
+            name = card.data.get(self.lang.lower(), {}).get("name", "")
+            if name:
+                oshi_name_text = render_text_fit(name, self.DECK_PANEL_WIDTH - 10, self._font_name, self._font_size, (255, 255, 255))
+                self.screen.blit(oshi_name_text, (self._oshi_rect.right + 20, y_offset))
 
         y_offset += oshi_card_height + 5 - oshi_text.get_size()[1]
 
@@ -338,26 +358,38 @@ class DeckBuilder:
 
                 card_rect = pygame.Rect(card_x, card_y, self.DECK_PANEL_CARD_WIDTH, self.DECK_PANEL_CARD_HEIGHT)
 
-                card = self._find_card_by_id(entry.id)
-                if card:
-                    card_img = self._get_card_image(card, self.DECK_PANEL_CARD_WIDTH, self.DECK_PANEL_CARD_HEIGHT)
-                    if card_img:
-                        self.screen.blit(card_img, card_rect.topleft)
-                    else:
-                        is_cheer = self._deck_panel_tab == "cheer"
-                        back_img = self._cheer_back if is_cheer else self._card_back
-                        scaled = pygame.transform.scale(back_img, (self.DECK_PANEL_CARD_WIDTH, self.DECK_PANEL_CARD_HEIGHT))
-                        self.screen.blit(scaled, card_rect.topleft)
+                card = entry.card
+                card_img = self._get_card_image(card, self.DECK_PANEL_CARD_WIDTH, self.DECK_PANEL_CARD_HEIGHT)
+                if card_img:
+                    self.screen.blit(card_img, card_rect.topleft)
+                else:
+                    is_cheer = self._deck_panel_tab == "cheer"
+                    back_img = self._cheer_back if is_cheer else self._card_back
+                    scaled = pygame.transform.scale(back_img, (self.DECK_PANEL_CARD_WIDTH, self.DECK_PANEL_CARD_HEIGHT))
+                    self.screen.blit(scaled, card_rect.topleft)
 
-                    section = "cheer" if self._deck_panel_tab == "cheer" else "main"
-                    self._deck_card_rects.append((card_rect, entry.id, section))
+                section = "cheer" if self._deck_panel_tab == "cheer" else "main"
+                self._deck_card_rects.append((card_rect, entry.card_id, section))
 
-                    # Draw count badge
-                    if entry.count > 1:
-                        count_text = self._tiny_font.render(f"x{entry.count}", True, (255, 255, 255))
-                        count_bg = pygame.Rect(card_x + self.DECK_PANEL_CARD_WIDTH - 28, card_y + 7, count_text.get_width(), 18)
-                        pygame.draw.rect(self.screen, (0, 0, 0), count_bg)
-                        self.screen.blit(count_text, (card_x + self.DECK_PANEL_CARD_WIDTH - 26, card_y + 3))
+                # Draw count badge
+                if entry.count > 1:
+                    count_text = self._tiny_font.render(f"x{entry.count}", True, (255, 255, 255))
+                    count_bg = pygame.Rect(card_x + self.DECK_PANEL_CARD_WIDTH - 28, card_y + 7, count_text.get_width(), 18)
+                    pygame.draw.rect(self.screen, (0, 0, 0), count_bg)
+                    self.screen.blit(count_text, (card_x + self.DECK_PANEL_CARD_WIDTH - 26, card_y + 3))
+
+                # Draw image variant indicator if card has multiple images
+                variants = self._get_image_variants(card)
+                if len(variants) > 1:
+                    # Draw small icon in top-left corner
+                    indicator_size = 20
+                    indicator_rect = pygame.Rect(card_x + 3, card_y + 3, indicator_size, indicator_size)
+                    pygame.draw.rect(self.screen, (60, 60, 80), indicator_rect)
+                    pygame.draw.rect(self.screen, (100, 100, 140), indicator_rect, 1)
+                    # Draw "IMG" or number
+                    num_text = self._tiny_font.render(str(len(variants)), True, (200, 200, 255))
+                    num_rect = num_text.get_rect(center=indicator_rect.center)
+                    self.screen.blit(num_text, num_rect)
 
         y_offset = grid_start_y + grid_height + 30
 
@@ -559,12 +591,110 @@ class DeckBuilder:
         self.screen.blit(load_text, load_text_rect)
         self._nav_buttons["load"] = load_rect
 
-    def _find_card_by_id(self, card_id: str) -> Optional[Card]:
-        """Find a card in the catalog by ID."""
-        for card in self.all_cards:
-            if card.data.get("id") == card_id:
-                return card
+    def _get_deck_card(self, card_id: str, section: str) -> Optional[Card]:
+        """Get the actual Card from deck entries (with correct rarity/cardset)."""
+        if section == "oshi" and self.deck.oshi and self.deck.oshi.card_id == card_id:
+            return self.deck.oshi.card
+        elif section == "main":
+            for entry in self.deck.main:
+                if entry.card_id == card_id:
+                    return entry.card
+        elif section == "cheer":
+            for entry in self.deck.cheer:
+                if entry.card_id == card_id:
+                    return entry.card
         return None
+
+    def _get_image_variants(self, card: Card) -> list[tuple[str, str, str]]:
+        """Get all unique image variants for a card.
+
+        Returns list of (rarity, cardset, image_path) tuples.
+        Only returns variants with unique images.
+        """
+        lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
+        rarities = lang_data.get("rarities", [])
+        cardsets = lang_data.get("cardset", [])
+        images = lang_data.get("images", [])
+
+        # Collect unique images with their rarity/cardset
+        seen_images: set[str] = set()
+        variants: list[tuple[str, str, str]] = []
+
+        for i in range(len(images)):
+            img_path = images[i] if i < len(images) else ""
+            if img_path and img_path not in seen_images:
+                seen_images.add(img_path)
+                rarity = rarities[i] if i < len(rarities) else ""
+                cardset = cardsets[i] if i < len(cardsets) else ""
+                full_path = os.path.join(ROOT_DIR, img_path)
+                if os.path.exists(full_path):
+                    variants.append((rarity, cardset, full_path))
+
+        return variants
+
+    def _show_image_selector(self, card: Card, target_section: Optional[str] = None):
+        """Show the image selector popup for a card."""
+        variants = self._get_image_variants(card)
+        if len(variants) <= 1:
+            # Only one image, just add/update directly
+            if variants:
+                rarity, cardset, _ = variants[0]
+                self._apply_image_selection(card, rarity, cardset, target_section)
+            return
+
+        self._image_selector_visible = True
+        self._image_selector_card = card
+        self._image_selector_variants = variants
+        self._image_selector_scroll = 0
+        self._image_selector_target_section = target_section
+        self._image_selector_selected_idx = 0
+        self._image_selector_count = 1
+        self._image_selector_add_rect = None
+
+    def _hide_image_selector(self):
+        """Hide the image selector popup."""
+        self._image_selector_visible = False
+        self._image_selector_card = None
+        self._image_selector_variants = []
+        self._image_selector_rects = []
+        self._image_selector_target_section = None
+        self._image_selector_selected_idx = 0
+        self._image_selector_count = 1
+        self._image_selector_add_rect = None
+
+    def _apply_image_selection(self, card: Card, rarity: str, cardset: str, target_section: Optional[str], count: int = 1):
+        """Apply the selected image variant to the deck."""
+        card_id = card.data.get("id", "")
+        card_type = card.card_type
+
+        # Create a new Card with the selected rarity/cardset
+        new_card = Card(card_id, rarity, cardset, self.lang)
+
+        if target_section == "oshi":
+            # Update existing oshi (count ignored for oshi)
+            self.deck.set_oshi(new_card)
+        elif target_section == "main":
+            # Update existing main deck entry's card (count ignored for updates)
+            for entry in self.deck.main:
+                if entry.card_id == card_id:
+                    entry.card = new_card
+                    break
+        elif target_section == "cheer":
+            # Update existing cheer deck entry's card (count ignored for updates)
+            for entry in self.deck.cheer:
+                if entry.card_id == card_id:
+                    entry.card = new_card
+                    break
+        else:
+            # Adding new card(s)
+            if card_type == "oshi":
+                self.deck.set_oshi(new_card)
+            elif card_type == "cheer":
+                for _ in range(count):
+                    self.deck.add_to_cheer(new_card)
+            else:
+                for _ in range(count):
+                    self.deck.add_to_main(new_card)
 
     def _get_deck_count(self, card: Card) -> int:
         """Get the count of a card in the current deck."""
@@ -572,10 +702,10 @@ class DeckBuilder:
         card_type = card.card_type
 
         if card_type == "oshi":
-            return 1 if self.deck.oshi and self.deck.oshi.id == card_id else 0
+            return 1 if self.deck.oshi and self.deck.oshi.card_id == card_id else 0
         elif card_type == "cheer":
             for entry in self.deck.cheer:
-                if entry.id == card_id:
+                if entry.card_id == card_id:
                     return entry.count
         else:  # holomem or support
             return self.deck.get_main_card_count(card_id)
@@ -586,12 +716,41 @@ class DeckBuilder:
         card_id = card.data.get("id", "")
         card_type = card.card_type
 
+        # Check if card is already in deck - if so, add directly using existing variant
         if card_type == "oshi":
-            self.deck.set_oshi(card_id, card.rarity, card.cardset)
+            # Check for multiple image variants first
+            variants = self._get_image_variants(card)
+            if len(variants) > 1:
+                self._show_image_selector(card, target_section=None)
+                return
+            # Single variant - set directly
+            self.deck.set_oshi(card)
+            return
         elif card_type == "cheer":
-            self.deck.add_to_cheer(card_id, card.rarity, card.cardset)
+            for entry in self.deck.cheer:
+                if entry.card_id == card_id:
+                    # Already in deck, add using same variant
+                    self.deck.add_to_cheer(entry.card)
+                    return
         else:  # holomem or support
-            self.deck.add_to_main(card_id, card.rarity, card.cardset)
+            for entry in self.deck.main:
+                if entry.card_id == card_id:
+                    # Already in deck, add using same variant
+                    self.deck.add_to_main(entry.card)
+                    return
+
+        # Card not in deck - check if it has multiple image variants
+        variants = self._get_image_variants(card)
+        if len(variants) > 1:
+            # Show image selector for new card
+            self._show_image_selector(card, target_section=None)
+            return
+
+        # Single variant or no variants - add directly
+        if card_type == "cheer":
+            self.deck.add_to_cheer(card)
+        else:
+            self.deck.add_to_main(card)
 
     def _remove_card_from_deck(self, card_id: str, section: str):
         """Remove a card from the deck."""
@@ -619,6 +778,7 @@ class DeckBuilder:
         root.destroy()
 
         if filepath:
+            self.deck.lang = self.lang.lower()
             self.deck.save(filepath)
 
     def load_deck(self):
@@ -637,13 +797,74 @@ class DeckBuilder:
         root.destroy()
 
         if filepath:
-            self.deck = DeckBuild.load(filepath)
-            self._deck_panel_page = 0
+            loaded_deck = DeckBuild.load(filepath)
+            # Only load if deck language matches player language
+            if loaded_deck.lang.lower() == self.lang.lower():
+                self.deck = loaded_deck
+                self._deck_panel_page = 0
+            else:
+                messagebox.showwarning(
+                    self._t("deck_lang_mismatch_title"),
+                    self._t("deck_lang_mismatch_message")
+                )
 
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         """Handle events. Returns 'back' to exit builder."""
         if event.type == pygame.MOUSEBUTTONDOWN:
             x, y = event.pos
+
+            # If image selector is shown, handle it first
+            if self._image_selector_visible:
+                if event.button == 1:
+                    is_new_card = self._image_selector_target_section is None
+                    card_type = self._image_selector_card.card_type
+
+                    # Check if clicked on Add button
+                    if self._image_selector_add_rect and self._image_selector_add_rect.collidepoint(x, y):
+                        rarity, cardset, _ = self._image_selector_variants[self._image_selector_selected_idx]
+                        self._apply_image_selection(
+                            self._image_selector_card,
+                            rarity,
+                            cardset,
+                            self._image_selector_target_section,
+                            self._image_selector_count
+                        )
+                        self._hide_image_selector()
+                        return None
+
+                    # Check if clicked on an image variant
+                    for rect, variant_idx in self._image_selector_rects:
+                        if rect.collidepoint(x, y):
+                            # For updates or oshi, apply immediately
+                            if not is_new_card or card_type == "oshi":
+                                rarity, cardset, _ = self._image_selector_variants[variant_idx]
+                                self._apply_image_selection(
+                                    self._image_selector_card,
+                                    rarity,
+                                    cardset,
+                                    self._image_selector_target_section
+                                )
+                                self._hide_image_selector()
+                            else:
+                                # For new cards, select variant and increment count
+                                if variant_idx == self._image_selector_selected_idx:
+                                    # Limit based on card type and existing copies/deck size
+                                    existing = self._get_deck_count(self._image_selector_card)
+                                    if card_type == "cheer":
+                                        max_add = 20 - self.deck.cheer_count()
+                                    else:
+                                        # Min of (4 - existing copies) and (50 - main deck size)
+                                        max_add = min(4 - existing, 50 - self.deck.main_count())
+                                    if self._image_selector_count < max_add:
+                                        self._image_selector_count += 1
+                                else:
+                                    self._image_selector_selected_idx = variant_idx
+                                    self._image_selector_count = 1
+                            return None
+
+                # Any click outside closes the selector
+                self._hide_image_selector()
+                return None
 
             # If info panel is shown, any click dismisses it
             if self._info_panel.is_visible():
@@ -661,11 +882,23 @@ class DeckBuilder:
                 # Check if right-clicking on a card in the deck panel
                 for card_rect, card_id, section in self._deck_card_rects:
                     if card_rect.collidepoint(x, y):
-                        card = self._find_card_by_id(card_id)
+                        card = self._get_deck_card(card_id, section)
                         if card:
                             self._info_panel.show(card)
                         return None
 
+                return None
+
+            # Handle middle-click to change image on deck cards
+            if event.button == 2:
+                for card_rect, card_id, section in self._deck_card_rects:
+                    if card_rect.collidepoint(x, y):
+                        card = self._get_deck_card(card_id, section)
+                        if card:
+                            variants = self._get_image_variants(card)
+                            if len(variants) > 1:
+                                self._show_image_selector(card, target_section=section)
+                        return None
                 return None
 
             # Left-click handling (button == 1)
@@ -732,6 +965,121 @@ class DeckBuilder:
 
         return None
 
+    def _draw_image_selector(self):
+        """Draw the image selector popup."""
+        if not self._image_selector_visible or not self._image_selector_card:
+            return
+
+        # Dim background
+        overlay = pygame.Surface((self.WINDOW_WIDTH, self.WINDOW_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        self.screen.blit(overlay, (0, 0))
+
+        # Check if this is for adding new cards (show count/add button) or updating existing
+        is_new_card = self._image_selector_target_section is None
+        card_type = self._image_selector_card.card_type
+
+        # Calculate popup size
+        card_width = 200
+        card_height = 280
+        cards_per_row = min(4, len(self._image_selector_variants))
+        num_rows = (len(self._image_selector_variants) + cards_per_row - 1) // cards_per_row
+        padding = 20
+        spacing = 15
+        label_height = 30
+        button_height = 50 if is_new_card and card_type != "oshi" else 0
+
+        popup_width = padding * 2 + cards_per_row * card_width + (cards_per_row - 1) * spacing
+        popup_height = padding * 2 + 60 + num_rows * (card_height + label_height + spacing) + button_height
+        popup_height = min(popup_height, self.WINDOW_HEIGHT - 100)
+
+        popup_x = (self.WINDOW_WIDTH - popup_width) // 2
+        popup_y = (self.WINDOW_HEIGHT - popup_height) // 2
+
+        # Draw popup background
+        popup_rect = pygame.Rect(popup_x, popup_y, popup_width, popup_height)
+        pygame.draw.rect(self.screen, (50, 50, 60), popup_rect)
+        pygame.draw.rect(self.screen, (100, 100, 120), popup_rect, 3)
+
+        # Title
+        card_name = self._image_selector_card.data.get(self.lang.lower(), {}).get("name", "")
+        title = render_text_fit(card_name, popup_width - 40, self._font_name, self._font_size, (255, 255, 255))
+        title_rect = title.get_rect(centerx=popup_x + popup_width // 2, y=popup_y + 15)
+        self.screen.blit(title, title_rect)
+
+        # Draw image variants
+        self._image_selector_rects = []
+        content_y = popup_y + 60
+
+        for i, (rarity, cardset, img_path) in enumerate(self._image_selector_variants):
+            row = i // cards_per_row
+            col = i % cards_per_row
+
+            img_x = popup_x + padding + col * (card_width + spacing)
+            img_y = content_y + row * (card_height + label_height + spacing)
+
+            # Skip if scrolled out of view
+            if img_y + card_height + label_height > popup_y + popup_height - padding - button_height:
+                continue
+
+            img_rect = pygame.Rect(img_x, img_y, card_width, card_height)
+            self._image_selector_rects.append((img_rect, i))
+
+            # Load and draw image
+            if os.path.exists(img_path):
+                try:
+                    cache_key = f"selector_{img_path}_{card_width}_{card_height}"
+                    if cache_key in self._card_image_cache:
+                        img = self._card_image_cache[cache_key]
+                    else:
+                        img = pygame.image.load(img_path).convert_alpha()
+                        img = pygame.transform.scale(img, (card_width, card_height))
+                        self._card_image_cache[cache_key] = img
+                    self.screen.blit(img, img_rect.topleft)
+                except Exception:
+                    pygame.draw.rect(self.screen, (40, 40, 50), img_rect)
+            else:
+                pygame.draw.rect(self.screen, (40, 40, 50), img_rect)
+
+            # Highlight selected variant or hover
+            is_selected = (i == self._image_selector_selected_idx)
+            mouse_pos = pygame.mouse.get_pos()
+            if is_selected:
+                pygame.draw.rect(self.screen, (255, 200, 0), img_rect, 4)
+                # Draw count badge on selected variant (for new cards, non-oshi)
+                if is_new_card and card_type != "oshi":
+                    count_text = self._font.render(f"x{self._image_selector_count}", True, (255, 255, 255))
+                    count_bg = pygame.Rect(img_x + card_width - 45, img_y + 5, 40, 40)
+                    pygame.draw.rect(self.screen, (0, 0, 0), count_bg)
+                    pygame.draw.rect(self.screen, (255, 200, 0), count_bg, 2)
+                    self.screen.blit(count_text, (img_x + card_width - 40, img_y + 5))
+            elif img_rect.collidepoint(mouse_pos):
+                pygame.draw.rect(self.screen, (150, 150, 180), img_rect, 3)
+            else:
+                pygame.draw.rect(self.screen, (80, 80, 90), img_rect, 2)
+
+            # Rarity label
+            rarity_text = render_text_fit(rarity, card_width, self._font_name, self._small_font_size, (200, 200, 200))
+            rarity_rect = rarity_text.get_rect(centerx=img_x + card_width // 2, y=img_y + card_height + 5)
+            self.screen.blit(rarity_text, rarity_rect)
+
+        # Draw Add button (only for new cards, non-oshi)
+        if is_new_card and card_type != "oshi":
+            add_btn_width = 120
+            add_btn_height = 40
+            add_btn_x = popup_x + popup_width // 2 - add_btn_width // 2
+            add_btn_y = popup_y + popup_height - padding - add_btn_height
+            self._image_selector_add_rect = pygame.Rect(add_btn_x, add_btn_y, add_btn_width, add_btn_height)
+
+            pygame.draw.rect(self.screen, (60, 100, 60), self._image_selector_add_rect)
+            pygame.draw.rect(self.screen, (100, 180, 100), self._image_selector_add_rect, 2)
+
+            add_text = render_text_fit(f"Add x{self._image_selector_count}", add_btn_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
+            add_text_rect = add_text.get_rect(center=self._image_selector_add_rect.center)
+            self.screen.blit(add_text, add_text_rect)
+        else:
+            self._image_selector_add_rect = None
+
     def draw(self):
         """Draw the deck builder interface."""
         self._draw_deck_panel()
@@ -739,3 +1087,4 @@ class DeckBuilder:
         self._draw_card_grid()
         self._draw_bottom_bar()
         self._info_panel.draw(self.screen)
+        self._draw_image_selector()
