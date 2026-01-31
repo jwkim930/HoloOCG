@@ -67,6 +67,42 @@ class DeckBuilder:
         "neutral": (80, 80, 80),
     }
 
+    # Color sort priority (lower = first)
+    COLOR_PRIORITY = {
+        "white": 0,
+        "green": 1,
+        "red": 2,
+        "blue": 3,
+        "purple": 4,
+        "yellow": 5,
+        "neutral": 6,
+    }
+
+    # Bloom level sort priority (lower = first)
+    BLOOM_LEVEL_PRIORITY = {
+        "spot": 0,
+        "debut": 1,
+        "1st": 2,
+        "2nd": 3,
+    }
+
+    # Keyword sort priority (lower = first)
+    KEYWORD_PRIORITY = {
+        "bloom": 0,
+        "collab": 1,
+        "gift": 2,
+    }
+
+    # Subtype sort priority (lower = first)
+    SUBTYPE_PRIORITY = {
+        "staff": 0,
+        "item": 1,
+        "event": 2,
+        "tool": 3,
+        "mascot": 4,
+        "fan": 5,
+    }
+
     def __init__(self, screen: pygame.Surface, lang: str):
         self.screen = screen
         self.lang = lang
@@ -78,6 +114,20 @@ class DeckBuilder:
         # Card catalog
         self.all_cards: list[Card] = []
         self._load_all_cards()
+
+        # Search state (must be before _apply_filter)
+        self._search_text: str = ""
+        self._search_composition: str = ""  # IME composition text (pre-conversion)
+        self._search_active: bool = False
+        self._search_rect: Optional[pygame.Rect] = None
+        self._search_clear_rect: Optional[pygame.Rect] = None
+
+        # Sort state (must be before _apply_filter)
+        self._current_sort: str = "name"
+        self._sort_ascending: bool = True
+        self._sort_dropdown_open: bool = False
+        self._sort_button_rect: Optional[pygame.Rect] = None
+        self._sort_option_rects: list[tuple[pygame.Rect, str]] = []
 
         # Filter and pagination state
         self.current_filter: FilterType = "all"
@@ -177,7 +227,8 @@ class DeckBuilder:
                         continue
 
     def _apply_filter(self):
-        """Filter cards based on current filter."""
+        """Filter cards based on current filter, search text, and sort option."""
+        # Step 1: Filter by card type
         if self.current_filter == "all":
             self.filtered_cards = self.all_cards[:]
         elif self.current_filter == "oshi":
@@ -189,8 +240,208 @@ class DeckBuilder:
         elif self.current_filter == "cheer":
             self.filtered_cards = [c for c in self.all_cards if c.card_type == "cheer"]
 
+        # Step 2: Filter by search text
+        if self._search_text:
+            self.filtered_cards = [c for c in self.filtered_cards if self._matches_search(c, self._search_text)]
+
+        # Step 3: Sort by current sort option
+        self.filtered_cards.sort(
+            key=lambda c: self._get_card_sort_key(c, self._current_sort),
+            reverse=not self._sort_ascending
+        )
+
         # Reset to first page when filter changes
         self.current_page = 0
+
+    def _matches_search(self, card: Card, search_text: str) -> bool:
+        """Check if card matches search text (case-insensitive)."""
+        search_lower = search_text.lower()
+        lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
+
+        # Search in card name
+        name = lang_data.get("name", "")
+        if search_lower in name.lower():
+            return True
+
+        card_type = card.card_type
+
+        # Holomem: search in tags, arts, and keywords
+        if card_type == "holomem":
+            tags = lang_data.get("tags", [])
+            for tag in tags:
+                if search_lower in tag.lower():
+                    return True
+            arts = lang_data.get("arts", [])
+            for art in arts:
+                if search_lower in art.get("name", "").lower():
+                    return True
+                if search_lower in art.get("effect", "").lower():
+                    return True
+            keywords = lang_data.get("keywords", [])
+            for kw in keywords:
+                if search_lower in kw.get("name", "").lower():
+                    return True
+                if search_lower in kw.get("effect", "").lower():
+                    return True
+
+        # Oshi: search in skills
+        elif card_type == "oshi":
+            skills = lang_data.get("skills", {})
+            for skill_key in ["oshi", "sp"]:
+                skill = skills.get(skill_key, {})
+                if search_lower in skill.get("name", "").lower():
+                    return True
+                if search_lower in skill.get("effect", "").lower():
+                    return True
+
+        # Support/Cheer: search in effect
+        elif card_type in ("support", "cheer"):
+            effect = lang_data.get("effect", "")
+            if search_lower in effect.lower():
+                return True
+
+        return False
+
+    def _get_color_sort_key(self, color: str) -> tuple:
+        """Get sort key for a color (handles multicolor).
+
+        Unicolor cards come first, then multicolor sorted by first color, then second color.
+        Returns tuple of same structure for comparison: (is_multicolor, priority1, priority2, color_string)
+        """
+        if "&" in color:
+            # Multicolor: (1, first_color_priority, second_color_priority, color_string)
+            colors = color.split("&")
+            first_priority = self.COLOR_PRIORITY.get(colors[0], 99)
+            second_priority = self.COLOR_PRIORITY.get(colors[1], 99) if len(colors) > 1 else 99
+            return (1, first_priority, second_priority, color)
+        else:
+            # Unicolor: (0, color_priority, 0, color_string) - 0 for second color to match tuple length
+            priority = self.COLOR_PRIORITY.get(color, 99)
+            return (0, priority, 0, color)
+
+    def _get_sort_options(self) -> list[tuple[str, str]]:
+        """Get available sort options based on current filter."""
+        options = [("name", self._t("sort_name"))]
+
+        if self.current_filter == "oshi":
+            options.extend([
+                ("life", self._t("sort_life")),
+                ("oshi_cost", self._t("sort_oshi_cost")),
+                ("sp_cost", self._t("sort_sp_cost")),
+                ("color", self._t("sort_color")),
+            ])
+        elif self.current_filter == "holomem":
+            options.extend([
+                ("hp", self._t("sort_hp")),
+                ("bloom_level", self._t("sort_bloom_level")),
+                ("keyword", self._t("sort_keyword")),
+                ("arts_cost", self._t("sort_arts_cost")),
+                ("arts_damage", self._t("sort_arts_damage")),
+                ("color", self._t("sort_color")),
+            ])
+        elif self.current_filter == "support":
+            options.append(("subtype", self._t("sort_subtype")))
+        elif self.current_filter == "cheer":
+            options.append(("color", self._t("sort_color")))
+
+        return options
+
+    def _get_card_sort_key(self, card: Card, sort_by: str) -> tuple:
+        """Get sort key for a card based on sort criteria."""
+        lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
+        name = lang_data.get("name", "")
+        color = card.data.get("color", "neutral")
+
+        if sort_by == "name":
+            return (name.lower(),)
+
+        elif sort_by == "color":
+            color_key = self._get_color_sort_key(color)
+            return color_key + (name.lower(),)
+
+        elif sort_by == "life":
+            life = card.data.get("life", 0)
+            return (life, name.lower())
+
+        elif sort_by == "oshi_cost":
+            skill_powers = card.data.get("skill_powers", {})
+            oshi_cost = abs(skill_powers.get("oshi", 0))
+            return (oshi_cost, name.lower())
+
+        elif sort_by == "sp_cost":
+            skill_powers = card.data.get("skill_powers", {})
+            sp_cost = abs(skill_powers.get("sp", 0))
+            return (sp_cost, name.lower())
+
+        elif sort_by == "hp":
+            hp = card.data.get("hp", 0)
+            return (hp, name.lower())
+
+        elif sort_by == "bloom_level":
+            level = card.data.get("level", "")
+            level_priority = self.BLOOM_LEVEL_PRIORITY.get(level, 99)
+            return (level_priority, name.lower())
+
+        elif sort_by == "keyword":
+            keywords = lang_data.get("keywords", [])
+            if not keywords:
+                # No keywords = sort last (99)
+                return (99, name.lower())
+            # Get lowest priority keyword (keywords are dicts with "type" field)
+            min_priority = min(self.KEYWORD_PRIORITY.get(kw.get("type", "").lower(), 99) for kw in keywords)
+            return (min_priority, name.lower())
+
+        elif sort_by == "arts_cost":
+            arts = card.data.get("arts", [])
+            if not arts:
+                return (0, (99,), name.lower())
+            # Find most expensive art by total cheer cost
+            max_cost = 0
+            max_cost_colors = (99,)  # Default high value for color sort
+            for art in arts:
+                cost_dict = art.get("cost", {})
+                total_cost = sum(cost_dict.values())
+                if total_cost > max_cost:
+                    max_cost = total_cost
+                    # Get primary colors in cost as nested tuple
+                    if cost_dict:
+                        cost_colors = sorted(cost_dict.keys(), key=lambda c: self.COLOR_PRIORITY.get(c, 99))
+                        max_cost_colors = tuple(self.COLOR_PRIORITY.get(c, 99) for c in cost_colors)
+            return (max_cost, max_cost_colors, name.lower())
+
+        elif sort_by == "arts_damage":
+            arts = card.data.get("arts", [])
+            if not arts:
+                return (0, 0, 99, 0, name.lower())
+            # Find highest damage art
+            max_damage = 0
+            tokkou_damage = 0
+            tokkou_color_priority = 99  # Default for no tokkou (sort last)
+            has_bonus = 0
+            for art in arts:
+                damage = art.get("damage", 0)
+                if damage > max_damage:
+                    max_damage = damage
+                    tokkou = art.get("tokkou", {})
+                    if tokkou:
+                        # tokkou has "color" and "damage" fields
+                        tokkou_damage = tokkou.get("damage", 0)
+                        tokkou_color = tokkou.get("color", "")
+                        tokkou_color_priority = self.COLOR_PRIORITY.get(tokkou_color, 99)
+                    else:
+                        tokkou_damage = 0
+                        tokkou_color_priority = 99
+                    has_bonus = 1 if art.get("bonus", False) else 0
+            # Sort by: damage, tokkou damage (higher first), tokkou color, bonus (has bonus first)
+            return (max_damage, -tokkou_damage, tokkou_color_priority, -has_bonus, name.lower())
+
+        elif sort_by == "subtype":
+            subtype = card.data.get("subtype", "")
+            subtype_priority = self.SUBTYPE_PRIORITY.get(subtype, 99)
+            return (subtype_priority, name.lower())
+
+        # Default fallback
+        return (name.lower(),)
 
     def _get_page_cards(self) -> list[Card]:
         """Get cards for current page."""
@@ -435,7 +686,7 @@ class DeckBuilder:
         self._nav_buttons["clear"] = clear_rect
 
     def _draw_filter_bar(self):
-        """Draw the filter buttons bar."""
+        """Draw the filter buttons bar with search and sort controls."""
         bar_x = self.DECK_PANEL_WIDTH
         bar_rect = pygame.Rect(bar_x, 0, self.WINDOW_WIDTH - self.DECK_PANEL_WIDTH, self.FILTER_BAR_HEIGHT)
         pygame.draw.rect(self.screen, (40, 40, 50), bar_rect)
@@ -448,10 +699,11 @@ class DeckBuilder:
             ("cheer", self._t("type_cheer")),
         ]
 
-        button_width = 150
+        # Shrink filter buttons to 110px to fit search and sort
+        button_width = 110
         button_height = 40
-        button_spacing = 10
-        start_x = bar_x + 20
+        button_spacing = 6
+        start_x = bar_x + 10
 
         for i, (filter_type, label) in enumerate(filters):
             button_x = start_x + i * (button_width + button_spacing)
@@ -469,6 +721,127 @@ class DeckBuilder:
             text = render_text_fit(label, button_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
             text_rect = text.get_rect(center=button_rect.center)
             self.screen.blit(text, text_rect)
+
+        # Draw search input and sort dropdown
+        self._draw_search_input()
+        self._draw_sort_dropdown()
+
+    def _draw_search_input(self):
+        """Draw the search input field."""
+        bar_x = self.DECK_PANEL_WIDTH
+        # Position after filter buttons: 5 buttons * (110 + 6) + 10 start padding = 590
+        search_x = bar_x + 590
+        search_width = 200
+        search_height = 40
+
+        # Search input background
+        self._search_rect = pygame.Rect(search_x, 10, search_width, search_height)
+        if self._search_active:
+            pygame.draw.rect(self.screen, (70, 70, 80), self._search_rect)
+            pygame.draw.rect(self.screen, (120, 120, 150), self._search_rect, 2)
+        else:
+            pygame.draw.rect(self.screen, (50, 50, 60), self._search_rect)
+            pygame.draw.rect(self.screen, (80, 80, 90), self._search_rect, 2)
+
+        # Text or placeholder
+        text_x = search_x + 10
+        if self._search_text or self._search_composition:
+            # Draw confirmed text
+            if self._search_text:
+                confirmed_surface = self._small_font.render(self._search_text, True, (255, 255, 255))
+                self.screen.blit(confirmed_surface, (text_x, self._search_rect.centery - confirmed_surface.get_height() // 2))
+                text_x += confirmed_surface.get_width()
+            # Draw composition text (underlined to show it's being composed)
+            if self._search_composition:
+                comp_surface = self._small_font.render(self._search_composition, True, (200, 200, 100))
+                comp_y = self._search_rect.centery - comp_surface.get_height() // 2
+                self.screen.blit(comp_surface, (text_x, comp_y))
+                # Draw underline
+                underline_y = comp_y + comp_surface.get_height() - 2
+                pygame.draw.line(self.screen, (200, 200, 100), (text_x, underline_y), (text_x + comp_surface.get_width(), underline_y), 2)
+        else:
+            search_surface = render_text_fit(self._t("search_placeholder"), search_width - 40, self._font_name, self._small_font_size, (128, 128, 128))
+            text_rect = search_surface.get_rect(midleft=(text_x, self._search_rect.centery))
+            self.screen.blit(search_surface, text_rect)
+
+        # Clear button (X) - only show when there's text
+        if self._search_text:
+            clear_size = 24
+            clear_x = search_x + search_width - clear_size - 8
+            clear_y = 10 + (search_height - clear_size) // 2
+            self._search_clear_rect = pygame.Rect(clear_x, clear_y, clear_size, clear_size)
+            pygame.draw.rect(self.screen, (100, 60, 60), self._search_clear_rect)
+            pygame.draw.rect(self.screen, (150, 90, 90), self._search_clear_rect, 1)
+            x_text = self._small_font.render("X", True, (255, 255, 255))
+            x_rect = x_text.get_rect(center=self._search_clear_rect.center)
+            self.screen.blit(x_text, x_rect)
+        else:
+            self._search_clear_rect = None
+
+    def _draw_sort_dropdown(self):
+        """Draw the sort dropdown button with arrow indicator."""
+        bar_x = self.DECK_PANEL_WIDTH
+        # Position after search: 590 + 200 + 10 spacing = 800
+        sort_x = bar_x + 800
+        sort_width = 110
+        sort_height = 40
+
+        # Get current sort label
+        sort_options = self._get_sort_options()
+        current_label = self._t("sort_name")
+        for key, label in sort_options:
+            if key == self._current_sort:
+                current_label = label
+                break
+
+        # Add direction arrow to label
+        arrow = "↑" if self._sort_ascending else "↓"
+        button_text = f"{current_label} {arrow}"
+
+        # Sort button (shows current sort type and direction)
+        self._sort_button_rect = pygame.Rect(sort_x, 10, sort_width, sort_height)
+        if self._sort_dropdown_open:
+            pygame.draw.rect(self.screen, (80, 80, 100), self._sort_button_rect)
+            pygame.draw.rect(self.screen, (120, 120, 150), self._sort_button_rect, 2)
+        else:
+            pygame.draw.rect(self.screen, (60, 60, 70), self._sort_button_rect)
+            pygame.draw.rect(self.screen, (90, 90, 100), self._sort_button_rect, 2)
+
+        text_surface = render_text_fit(button_text, sort_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
+        text_rect = text_surface.get_rect(center=self._sort_button_rect.center)
+        self.screen.blit(text_surface, text_rect)
+
+    def _draw_sort_dropdown_options(self):
+        """Draw dropdown options on top of everything else."""
+        if not self._sort_dropdown_open:
+            self._sort_option_rects = []
+            return
+
+        bar_x = self.DECK_PANEL_WIDTH
+        sort_x = bar_x + 800
+        sort_width = 110
+        sort_height = 40
+
+        sort_options = self._get_sort_options()
+        self._sort_option_rects = []
+
+        option_y = 10 + sort_height
+        for key, label in sort_options:
+            option_rect = pygame.Rect(sort_x, option_y, sort_width, sort_height)
+            self._sort_option_rects.append((option_rect, key))
+
+            # Highlight current selection
+            if key == self._current_sort:
+                pygame.draw.rect(self.screen, (70, 90, 70), option_rect)
+            else:
+                pygame.draw.rect(self.screen, (50, 50, 60), option_rect)
+            pygame.draw.rect(self.screen, (80, 80, 90), option_rect, 1)
+
+            option_surface = render_text_fit(label, sort_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
+            option_text_rect = option_surface.get_rect(center=option_rect.center)
+            self.screen.blit(option_surface, option_text_rect)
+
+            option_y += sort_height
 
     def _draw_card_grid(self):
         """Draw the card grid with current page of cards."""
@@ -810,6 +1183,33 @@ class DeckBuilder:
 
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         """Handle events. Returns 'back' to exit builder."""
+        # Handle keyboard events for search
+        if self._search_active:
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE or event.key == pygame.K_RETURN:
+                    self._search_active = False
+                    self._search_composition = ""
+                    pygame.key.stop_text_input()
+                    return None
+                elif event.key == pygame.K_BACKSPACE:
+                    if self._search_composition:
+                        # Let IME handle backspace during composition
+                        return None
+                    elif self._search_text:
+                        self._search_text = self._search_text[:-1]
+                        self._apply_filter()
+                    return None
+            elif event.type == pygame.TEXTEDITING:
+                # Show IME composition text (pre-conversion hiragana/etc)
+                self._search_composition = event.text
+                return None
+            elif event.type == pygame.TEXTINPUT:
+                # TEXTINPUT fires when composition is complete
+                self._search_composition = ""
+                self._search_text += event.text
+                self._apply_filter()
+                return None
+
         if event.type == pygame.MOUSEBUTTONDOWN:
             x, y = event.pos
 
@@ -927,9 +1327,66 @@ class DeckBuilder:
             # Check filter buttons
             for filter_type, rect in self._filter_buttons.items():
                 if rect.collidepoint(x, y):
+                    old_filter = self.current_filter
                     self.current_filter = filter_type
+                    # Always reset to name sort when switching filter types
+                    if old_filter != filter_type:
+                        self._current_sort = "name"
+                        self._sort_ascending = True
+                    if self._search_active:
+                        self._search_active = False
+                        self._search_composition = ""
+                        pygame.key.stop_text_input()
+                    self._sort_dropdown_open = False
                     self._apply_filter()
                     return None
+
+            # Check search clear button click (must be before search input click)
+            if self._search_clear_rect and self._search_clear_rect.collidepoint(x, y):
+                self._search_text = ""
+                self._search_composition = ""
+                self._apply_filter()
+                return None
+
+            # Check search input click
+            if self._search_rect and self._search_rect.collidepoint(x, y):
+                self._search_active = True
+                self._sort_dropdown_open = False
+                pygame.key.start_text_input()
+                pygame.key.set_text_input_rect(self._search_rect)
+                return None
+
+            # Check sort button click
+            if self._sort_button_rect and self._sort_button_rect.collidepoint(x, y):
+                self._sort_dropdown_open = not self._sort_dropdown_open
+                if self._search_active:
+                    self._search_active = False
+                    self._search_composition = ""
+                    pygame.key.stop_text_input()
+                return None
+
+            # Check sort option clicks
+            if self._sort_dropdown_open:
+                for option_rect, sort_key in self._sort_option_rects:
+                    if option_rect.collidepoint(x, y):
+                        if self._current_sort == sort_key:
+                            # Toggle direction if clicking same sort
+                            self._sort_ascending = not self._sort_ascending
+                        else:
+                            self._current_sort = sort_key
+                            self._sort_ascending = True
+                        self._sort_dropdown_open = False
+                        self._apply_filter()
+                        return None
+
+            # Click elsewhere closes search and dropdown
+            if self._search_active or self._sort_dropdown_open:
+                if self._search_active:
+                    self._search_active = False
+                    self._search_composition = ""
+                    pygame.key.stop_text_input()
+                self._sort_dropdown_open = False
+                # Don't return, let click propagate to other elements
 
             # Check navigation buttons
             for button_name, rect in self._nav_buttons.items():
@@ -1086,5 +1543,6 @@ class DeckBuilder:
         self._draw_filter_bar()
         self._draw_card_grid()
         self._draw_bottom_bar()
+        self._draw_sort_dropdown_options()  # Draw dropdown on top of other elements
         self._info_panel.draw(self.screen)
         self._draw_image_selector()

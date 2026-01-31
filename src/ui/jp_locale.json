@@ -46,5 +46,17 @@
     "deck_select_browse": "ファイルを探す",
     "deck_select_start": "始める",
     "deck_lang_mismatch_title": "言語エラー",
-    "deck_lang_mismatch_message": "このデッキは別の言語で作成されたため、読み込むことができません。"
+    "deck_lang_mismatch_message": "このデッキは別の言語で作成されたため、読み込むことができません。",
+    "search_placeholder": "検索",
+    "sort_name": "名前",
+    "sort_color": "色",
+    "sort_life": "LIFE",
+    "sort_oshi_cost": "推しパワー",
+    "sort_sp_cost": "SPパワー",
+    "sort_hp": "HP",
+    "sort_bloom_level": "Bloom",
+    "sort_keyword": "キーワード",
+    "sort_arts_cost": "エール",
+    "sort_arts_damage": "ダメージ",
+    "sort_subtype": "種類"
 }

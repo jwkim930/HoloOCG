@@ -46,5 +46,17 @@
     "deck_select_browse": "Browse",
     "deck_select_start": "Start",
     "deck_lang_mismatch_title": "Wrong Language",
-    "deck_lang_mismatch_message": "This deck cannot be loaded because it was created in a different language."
+    "deck_lang_mismatch_message": "This deck cannot be loaded because it was created in a different language.",
+    "search_placeholder": "Search...",
+    "sort_name": "Name",
+    "sort_color": "Color",
+    "sort_life": "LIFE",
+    "sort_oshi_cost": "Oshi Power",
+    "sort_sp_cost": "SP Power",
+    "sort_hp": "HP",
+    "sort_bloom_level": "Bloom",
+    "sort_keyword": "Keyword",
+    "sort_arts_cost": "Cheer",
+    "sort_arts_damage": "Damage",
+    "sort_subtype": "Type"
 }

@@ -990,6 +990,18 @@ class GameDisplay:
                     if self._state == GameState.DECK_SELECT:
                         if self._deck_selector:
                             self._deck_selector.handle_event(event)
+                elif event.type == pygame.KEYDOWN:
+                    if self._state == GameState.DECK_BUILDER:
+                        if self._deck_builder:
+                            self._deck_builder.handle_event(event)
+                elif event.type == pygame.TEXTINPUT:
+                    if self._state == GameState.DECK_BUILDER:
+                        if self._deck_builder:
+                            self._deck_builder.handle_event(event)
+                elif event.type == pygame.TEXTEDITING:
+                    if self._state == GameState.DECK_BUILDER:
+                        if self._deck_builder:
+                            self._deck_builder.handle_event(event)
 
             if self._state == GameState.MENU:
                 self._main_menu.draw(screen)
