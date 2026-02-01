@@ -35,6 +35,11 @@ class MainMenu:
         with open(locale_path, 'r', encoding='utf-8') as f:
             self._locale: dict[str, str] = json.load(f)
 
+    def set_language(self, lang: str):
+        """Update the menu language."""
+        self.lang = lang
+        self._load_locale()
+
     def _t(self, key: str, **kwargs) -> str:
         """Get localized text with optional format arguments."""
         text = self._locale.get(key, key)
@@ -81,7 +86,7 @@ class MainMenu:
         buttons = [
             ("start_game", self._t("menu_start_game")),
             ("build_deck", self._t("menu_build_deck")),
-            ("settings", self._t("menu_settings")),
+            ("language", self._t("menu_language")),
             ("exit", self._t("menu_exit")),
         ]
 

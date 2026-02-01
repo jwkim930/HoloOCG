@@ -902,8 +902,12 @@ class GameDisplay:
         elif action == "build_deck":
             self._deck_builder = DeckBuilder(None, self.lang)  # screen set later
             self._state = GameState.DECK_BUILDER
-        elif action == "settings":
-            pass  # placeholder
+        elif action == "language":
+            # Toggle between EN and JP
+            new_lang = "JP" if self.lang == "EN" else "EN"
+            self.lang = new_lang
+            self._load_locale()
+            self._main_menu.set_language(new_lang)
         elif action == "exit":
             pygame.quit()
             raise SystemExit
