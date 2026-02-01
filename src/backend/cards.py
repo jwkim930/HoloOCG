@@ -21,6 +21,16 @@ class Card:
         self.image_lang: str = image_lang
         self.card_type: str = data.get("type", "")  # oshi, holomem, support, cheer
 
+    def copy(self) -> "Card":
+        """Create a copy of this card (shares the same data dict)."""
+        new_card = object.__new__(Card)
+        new_card.data = self.data
+        new_card.rarity = self.rarity
+        new_card.cardset = self.cardset
+        new_card.image_lang = self.image_lang
+        new_card.card_type = self.card_type
+        return new_card
+
     def get_image(self, lang: str = "") -> str | None:
         """
         Return the card's image name.

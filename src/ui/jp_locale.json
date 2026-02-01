@@ -58,5 +58,14 @@
     "sort_keyword": "キーワード",
     "sort_arts_cost": "エール",
     "sort_arts_damage": "ダメージ",
-    "sort_subtype": "種類"
+    "sort_subtype": "種類",
+    "draw_1": "1枚引く",
+    "draw_n": "引く",
+    "draw_confirm": "確認",
+    "to_holo_power": "ホロパワーに足す",
+    "place_face_up": "表向きに置く",
+    "place_face_down": "裏向きに置く",
+    "place_prompt": "ポジションを選んでください",
+    "bloom": "Bloom",
+    "bloom_prompt": "ブルームさせるホロメンを選んでください"
 }

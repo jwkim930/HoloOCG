@@ -75,6 +75,12 @@ class CardInfoPanel:
         with open(locale_path, 'r', encoding='utf-8') as f:
             self._locale: dict[str, str] = json.load(f)
 
+    def set_language(self, lang: str):
+        """Update the panel's language."""
+        if lang != self.lang:
+            self.lang = lang
+            self._load_locale()
+
     def _t(self, key: str, **kwargs) -> str:
         """Get localized text with optional format arguments."""
         text = self._locale.get(key, key)

@@ -58,5 +58,14 @@
     "sort_keyword": "Keyword",
     "sort_arts_cost": "Cheer",
     "sort_arts_damage": "Damage",
-    "sort_subtype": "Type"
+    "sort_subtype": "Type",
+    "draw_1": "Draw 1",
+    "draw_n": "Draw",
+    "draw_confirm": "OK",
+    "to_holo_power": "Add holo Power",
+    "place_face_up": "Place Face Up",
+    "place_face_down": "Place Face Down",
+    "place_prompt": "Choose the member's position",
+    "bloom": "Bloom",
+    "bloom_prompt": "Choose a Holomem to Bloom"
 }
