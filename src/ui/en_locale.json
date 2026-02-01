@@ -79,5 +79,10 @@
     "to_holomem": "Send to Holomem",
     "to_life": "Add to LIFE",
     "cheer_prompt": "Choose a Holomem",
-    "view_top": "View Top"
+    "view_top": "View Top",
+    "view_info": "View Info",
+    "attach_support": "To Holomem",
+    "attach_prompt": "Choose a Holomem",
+    "pile_support_in_effect": "In Effect",
+    "play_support": "Use"
 }

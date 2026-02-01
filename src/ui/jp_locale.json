@@ -79,5 +79,10 @@
     "to_holomem": "ホロメンに送る",
     "to_life": "LIFEに足す",
     "cheer_prompt": "ホロメンを選んでください",
-    "view_top": "一枚見る"
+    "view_top": "一枚見る",
+    "view_info": "詳細を見る",
+    "attach_support": "ホロメンに付ける",
+    "attach_prompt": "ホロメンを選んでください",
+    "pile_support_in_effect": "発動中",
+    "play_support": "発動"
 }

@@ -30,9 +30,9 @@ class GameState(Enum):
 SlotType = Literal[
     "oshi", "center", "collab",
     "back_0", "back_1", "back_2", "back_3", "back_4",
-    "archive", "main_deck", "cheer_deck", "life", "holo_power"
+    "archive", "main_deck", "cheer_deck", "life", "holo_power", "support_in_effect"
 ]
-PileType = Literal["main_deck", "cheer_deck", "life", "holo_power", "archive"]
+PileType = Literal["main_deck", "cheer_deck", "life", "holo_power", "archive", "support_in_effect"]
 
 
 @dataclass
@@ -94,10 +94,11 @@ class GameDisplay:
     # y=0 is top of player's board half
     ZONE_LIFE = (56, 45, 114, 171)
     ZONE_CHEER_DECK = (31, 345, 114, 171)
+    ZONE_SUPPORT_EFFECT = (200, 345, 114, 171)  # right of cheer deck, face-up
     ZONE_COLLAB = (293, 54, 114, 171)
     ZONE_CENTER = (498, 54, 114, 171)
     ZONE_OSHI = (712, 57, 114, 171)
-    ZONE_BACK = (445, 368, 270, 100)  # area for up to 5 back holomems
+    ZONE_BACK = (445, 368, 342, 100)  # area for up to 6 back holomems
     ZONE_HOLO_POWER = (911, -1, 114, 171)
     ZONE_DECK = (935, 165, 114, 171)
     ZONE_ARCHIVE = (935, 348, 114, 171)
@@ -163,6 +164,7 @@ class GameDisplay:
         self._hand_menu_to_deck_rect: Optional[pygame.Rect] = None
         self._hand_menu_all_to_deck_rect: Optional[pygame.Rect] = None
         self._hand_menu_archive_rect: Optional[pygame.Rect] = None
+        self._hand_menu_play_rect: Optional[pygame.Rect] = None
 
         # Placement mode state
         self._placement_mode: bool = False
@@ -206,6 +208,23 @@ class GameDisplay:
         # Cheer attachment mode state
         self._cheer_mode: bool = False
         self._cheer_card: Optional[Card] = None
+
+        # Support in effect menu state
+        self._support_menu_open: bool = False
+        self._support_menu_pos: tuple[int, int] = (0, 0)
+        self._support_menu_cards: list = []
+        self._support_menu_is_opponent: bool = False
+        self._support_menu_view_rect: Optional[pygame.Rect] = None
+        self._support_menu_archive_rect: Optional[pygame.Rect] = None
+        self._support_menu_attach_rect: Optional[pygame.Rect] = None
+        # Support submenu state (card selection)
+        self._support_submenu_open: bool = False
+        self._support_submenu_action: str = ""  # "view", "archive", or "attach"
+        self._support_submenu_rects: list[pygame.Rect] = []
+
+        # Support attachment mode state
+        self._support_attach_mode: bool = False
+        self._support_attach_card: Optional[Card] = None
 
     def _load_locale(self):
         """Load locale file based on current language."""
@@ -448,6 +467,12 @@ class GameDisplay:
         elif self._cheer_mode and is_player and slot is not None:
             highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
             pygame.draw.rect(screen, (255, 180, 100), highlight_rect, 3)
+        # highlight valid support attachment targets in green (only for player's cards)
+        elif self._support_attach_mode and is_player and slot is not None:
+            from src.backend.board import PlayerZone
+            if self._support_attach_card and PlayerZone.can_attach_support(slot, self._support_attach_card):
+                highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
+                pygame.draw.rect(screen, (100, 255, 100), highlight_rect, 3)
 
         # draw resting indicator (dimmed overlay)
         if resting:
@@ -486,6 +511,33 @@ class GameDisplay:
                 rgb = self.COLOR_RGB_MAP.get(cheer_color, (180, 180, 180))
                 pygame.draw.circle(screen, rgb, (circle_x, circle_y), circle_radius)
                 pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
+
+        # draw attached supports as small squares at top of card
+        attached_supports = slot.get("attached_supports", [])
+        if attached_supports:
+            square_size = 14
+            square_y = y + 4  # 4px from top edge
+            padding = 3
+
+            # Color map for support subtypes
+            support_colors = {
+                "tool": (100, 100, 200),    # blue
+                "mascot": (200, 150, 50),   # gold
+                "fan": (200, 100, 150),     # pink
+            }
+
+            num_supports = len(attached_supports)
+            spacing = square_size + 4
+            total_width = num_supports * square_size + (num_supports - 1) * 4
+            start_x = x + width // 2 - total_width // 2
+
+            for i, support in enumerate(attached_supports):
+                square_x = start_x + i * spacing
+                subtype = support.data.get("subtype", "")
+                rgb = support_colors.get(subtype, (150, 150, 150))
+                rect = pygame.Rect(square_x, square_y, square_size, square_size)
+                pygame.draw.rect(screen, rgb, rect)
+                pygame.draw.rect(screen, (60, 60, 60), rect, 2)
 
     def _draw_back_row(self, screen: pygame.Surface, back_slots: list,
                        zone_x: int, zone_y: int, zone_width: int, zone_height: int, is_player: bool):
@@ -542,6 +594,11 @@ class GameDisplay:
         self._draw_pile_with_count(screen, zone.cheer_deck, cx + (cw - small_w) // 2,
                                    cy + (ch - small_h) // 2, small_w, small_h, face_down=True, is_cheer=True,
                                    upsidedown=flipped)
+
+        # support in effect (face-up)
+        sx, sy, sw, sh = get_pos(self.ZONE_SUPPORT_EFFECT)
+        self._draw_pile_with_count(screen, zone.support_in_effect, sx + (sw - small_w) // 2,
+                                   sy + (sh - small_h) // 2, small_w, small_h, face_down=False, upsidedown=flipped)
 
         dx, dy, dw, dh = get_pos(self.ZONE_DECK)
         self._draw_pile_with_count(screen, zone.main_deck, dx + (dw - small_w) // 2,
@@ -700,7 +757,8 @@ class GameDisplay:
             screen.blit(text, text_rect)
             return
 
-        if self.selected_pile is not None:
+        # For face-down piles E(except support_in_effect), show pile info
+        if self.selected_pile is not None and self.selected_pile != "support_in_effect":
             self._draw_pile_info_panel(screen, panel_x)
             return
 
@@ -986,6 +1044,54 @@ class GameDisplay:
         self.selected_card = None
         self._close_hand_menu()
 
+    def _play_support_card(self):
+        """Play the selected support card to the support in effect pile."""
+        if self._hand_menu_card is None:
+            return
+        card = self._hand_menu_card
+        if card.card_type != "support":
+            return
+        hand = self.engine.player.hand
+        if card in hand:
+            hand.remove(card)
+            zone = self.engine.board.player_zone
+            zone.support_in_effect.append(card)
+        self.selected_card = None
+        self._close_hand_menu()
+
+    def _archive_support_card(self, card: Card):
+        """Move a support card from the support in effect pile to the archive."""
+        zone = self.engine.board.player_zone
+        if card in zone.support_in_effect:
+            zone.support_in_effect.remove(card)
+            zone.archive.append(card)
+        self.selected_card = None
+        self.selected_pile = None
+        self.selected_pile_cards = None
+
+    def _attach_support_to_slot(self, slot: dict) -> bool:
+        """Attach the support card to a holomem slot."""
+        if self._support_attach_card is None or slot is None:
+            return False
+
+        from src.backend.board import PlayerZone
+        if not PlayerZone.can_attach_support(slot, self._support_attach_card):
+            # Can't attach (already has tool/mascot of this type)
+            return False
+
+        # Remove from support_in_effect pile and attach to holomem
+        zone = self.engine.board.player_zone
+        card = self._support_attach_card
+        if card in zone.support_in_effect:
+            zone.support_in_effect.remove(card)
+            PlayerZone.attach_support(slot, card)
+            self._exit_support_attach_mode()
+            self.selected_card = None
+            self.selected_pile = None
+            self.selected_pile_cards = None
+            return True
+        return False
+
     def _can_bloom_onto(self, slot: dict) -> bool:
         """Check if the bloom card can bloom onto the given slot."""
         if self._bloom_card is None or slot is None:
@@ -1078,7 +1184,7 @@ class GameDisplay:
         slot_data = self._get_slot_data(self._board_menu_slot, self._board_menu_zone)
         if not slot_data:
             return
-        stacked = slot_data.get("stacked_cards", [])
+        stacked = slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])
         if not stacked:
             return
         # Position to the right of the board menu
@@ -1092,6 +1198,51 @@ class GameDisplay:
         self._stack_menu_open = False
         self._stack_menu_cards = []
         self._stack_menu_rects = []
+
+    def _open_support_menu(self, pos: tuple[int, int], cards: list, is_opponent: bool = False):
+        """Open the support in effect menu with View Info and Archive options."""
+        self._support_menu_open = True
+        self._support_menu_pos = pos
+        self._support_menu_cards = list(cards)
+        self._support_menu_is_opponent = is_opponent
+        self._support_menu_view_rect = None
+        self._support_menu_archive_rect = None
+        self._support_menu_attach_rect = None
+
+    def _close_support_menu(self):
+        """Close the support in effect menu and submenu."""
+        self._support_menu_open = False
+        self._support_menu_cards = []
+        self._support_menu_is_opponent = False
+        self._support_menu_view_rect = None
+        self._support_menu_archive_rect = None
+        self._support_menu_attach_rect = None
+        self._support_submenu_open = False
+        self._support_submenu_action = ""
+        self._support_submenu_rects = []
+
+    def _open_support_submenu(self, action: str):
+        """Open the support submenu for card selection."""
+        self._support_submenu_open = True
+        self._support_submenu_action = action
+        self._support_submenu_rects = []
+
+    def _close_support_submenu(self):
+        """Close only the support submenu, keeping main menu open."""
+        self._support_submenu_open = False
+        self._support_submenu_action = ""
+        self._support_submenu_rects = []
+
+    def _enter_support_attach_mode(self, card: Card):
+        """Enter support attachment mode with the selected card."""
+        self._support_attach_mode = True
+        self._support_attach_card = card
+        self._close_support_menu()
+
+    def _exit_support_attach_mode(self):
+        """Exit support attachment mode."""
+        self._support_attach_mode = False
+        self._support_attach_card = None
 
     def _enter_move_mode(self):
         """Enter move mode with the selected slot."""
@@ -1283,6 +1434,7 @@ class GameDisplay:
         slot_data = {
             "card": card,
             "attached_cheers": [],
+            "attached_supports": [],
             "face_up": self._placement_face_up,
             "resting": False
         }
@@ -1324,6 +1476,7 @@ class GameDisplay:
         level = card.data.get("level", "")
         is_bloom_card = level in ("1st", "2nd")
         is_placeable = card.card_type == "holomem" and level in ("debut", "spot")
+        is_support_card = card.card_type == "support"
 
         # Reset rects
         self._hand_menu_faceup_rect = None
@@ -1332,6 +1485,7 @@ class GameDisplay:
         self._hand_menu_to_deck_rect = None
         self._hand_menu_all_to_deck_rect = None
         self._hand_menu_archive_rect = None
+        self._hand_menu_play_rect = None
 
         # Count options
         num_options = 3  # To Deck, All to Deck, To Archive always shown
@@ -1339,6 +1493,8 @@ class GameDisplay:
             num_options += 1
         if is_placeable:
             num_options += 2
+        if is_support_card:
+            num_options += 1
 
         dropdown_height = row_height * num_options + padding * (num_options + 1)
         dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
@@ -1373,6 +1529,16 @@ class GameDisplay:
             pygame.draw.rect(screen, (100, 100, 110), self._hand_menu_facedown_rect, 1)
             facedown_text = render_text_fit(self._t("place_face_down"), width - padding * 4, self._font_name, 22, (255, 255, 255))
             screen.blit(facedown_text, facedown_text.get_rect(center=self._hand_menu_facedown_rect.center))
+            current_row += 1
+
+        # "Play" button (for support cards)
+        if is_support_card:
+            row_y = y + padding + current_row * (row_height + padding)
+            self._hand_menu_play_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            pygame.draw.rect(screen, (100, 130, 80), self._hand_menu_play_rect)
+            pygame.draw.rect(screen, (130, 160, 110), self._hand_menu_play_rect, 1)
+            play_text = render_text_fit(self._t("play_support"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+            screen.blit(play_text, play_text.get_rect(center=self._hand_menu_play_rect.center))
             current_row += 1
 
         # "To Deck" button
@@ -1420,7 +1586,7 @@ class GameDisplay:
         if self._board_menu_slot and self._board_menu_zone:
             slot_data = self._get_slot_data(self._board_menu_slot, self._board_menu_zone)
             if slot_data:
-                has_stack = len(slot_data.get("stacked_cards", [])) > 0
+                has_stack = len(slot_data.get("stacked_cards", []) + slot_data.get("attached_supports")) > 0
 
         # Count options
         num_options = 4  # Move, Flip, To Archive, To Hand
@@ -1513,6 +1679,118 @@ class GameDisplay:
             text_surf = render_text_fit(display_text, width - padding * 4, self._font_name, 18, (255, 255, 255))
             screen.blit(text_surf, text_surf.get_rect(center=item_rect.center))
 
+    def _draw_support_menu(self, screen: pygame.Surface):
+        """Draw the support in effect menu with View Info and Archive options."""
+        if not self._support_menu_open or not self._support_menu_cards:
+            return
+
+        x, y = self._support_menu_pos
+        width = 140
+        row_height = 36
+        padding = 5
+
+        # Check if there are attachable cards (tool, mascot, fan)
+        has_attachable = any(
+            card.data.get("subtype", "") in ("tool", "mascot", "fan")
+            for card in self._support_menu_cards
+        )
+
+        # Main menu: View Info, optionally To Holomem, and Archive (if player's pile)
+        num_options = 1  # View Info always
+        if not self._support_menu_is_opponent:
+            num_options += 1  # Archive
+            if has_attachable:
+                num_options += 1  # To Holomem
+        dropdown_height = row_height * num_options + padding * (num_options + 1)
+        dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
+        pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
+        pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
+
+        current_row = 0
+
+        # "View Info" button
+        row_y = y + padding + current_row * (row_height + padding)
+        self._support_menu_view_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+        pygame.draw.rect(screen, (80, 100, 100), self._support_menu_view_rect)
+        pygame.draw.rect(screen, (110, 130, 130), self._support_menu_view_rect, 1)
+        view_text = render_text_fit(self._t("view_info"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+        screen.blit(view_text, view_text.get_rect(center=self._support_menu_view_rect.center))
+        current_row += 1
+
+        # "To Holomem" button (only for player's pile with attachable cards)
+        if not self._support_menu_is_opponent and has_attachable:
+            row_y = y + padding + current_row * (row_height + padding)
+            self._support_menu_attach_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            pygame.draw.rect(screen, (80, 100, 80), self._support_menu_attach_rect)
+            pygame.draw.rect(screen, (110, 130, 110), self._support_menu_attach_rect, 1)
+            attach_text = render_text_fit(self._t("attach_support"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+            screen.blit(attach_text, attach_text.get_rect(center=self._support_menu_attach_rect.center))
+            current_row += 1
+        else:
+            self._support_menu_attach_rect = None
+
+        # "Archive" button (only for player's pile)
+        if not self._support_menu_is_opponent:
+            row_y = y + padding + current_row * (row_height + padding)
+            self._support_menu_archive_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            pygame.draw.rect(screen, (100, 80, 80), self._support_menu_archive_rect)
+            pygame.draw.rect(screen, (130, 110, 110), self._support_menu_archive_rect, 1)
+            archive_text = render_text_fit(self._t("to_archive"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+            screen.blit(archive_text, archive_text.get_rect(center=self._support_menu_archive_rect.center))
+        else:
+            self._support_menu_archive_rect = None
+
+        # Draw submenu if open
+        if self._support_submenu_open:
+            self._draw_support_submenu(screen, x + width + 5, y)
+
+    def _get_support_submenu_cards(self) -> list:
+        """Get filtered card list for the current submenu action."""
+        if self._support_submenu_action == "attach":
+            # Only show attachable cards (tool, mascot, fan)
+            return [c for c in self._support_menu_cards
+                    if c.data.get("subtype", "") in ("tool", "mascot", "fan")]
+        return self._support_menu_cards
+
+    def _draw_support_submenu(self, screen: pygame.Surface, x: int, y: int):
+        """Draw the support submenu showing card list."""
+        width = 200
+        row_height = 32
+        padding = 5
+
+        cards = self._get_support_submenu_cards()
+        num_cards = len(cards)
+        if num_cards == 0:
+            return
+
+        dropdown_height = row_height * num_cards + padding * (num_cards + 1)
+        dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
+        pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
+        pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
+
+        self._support_submenu_rects = []
+        for i, card in enumerate(cards):
+            row_y = y + padding + i * (row_height + padding)
+            item_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            self._support_submenu_rects.append(item_rect)
+
+            # Different colors for view vs archive vs attach
+            if self._support_submenu_action == "archive":
+                pygame.draw.rect(screen, (90, 70, 70), item_rect)
+                pygame.draw.rect(screen, (120, 100, 100), item_rect, 1)
+            elif self._support_submenu_action == "attach":
+                pygame.draw.rect(screen, (70, 90, 70), item_rect)
+                pygame.draw.rect(screen, (100, 120, 100), item_rect, 1)
+            else:
+                pygame.draw.rect(screen, (70, 90, 90), item_rect)
+                pygame.draw.rect(screen, (100, 120, 120), item_rect, 1)
+
+            # Display name
+            lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
+            name = lang_data.get("name", "Unknown")
+            text_surf = render_text_fit(name, width - padding * 4, self._font_name, 18, (255, 255, 255))
+            screen.blit(text_surf, text_surf.get_rect(center=item_rect.center))
+
     def _draw_cheer_menu(self, screen: pygame.Surface):
         """Draw the cheer deck context menu."""
         if not self._cheer_menu_open:
@@ -1575,6 +1853,10 @@ class GameDisplay:
             prompt_text = self._t("cheer_prompt")
             bg_color = (80, 60, 40)
             border_color = (130, 100, 80)
+        elif self._support_attach_mode:
+            prompt_text = self._t("attach_prompt")
+            bg_color = (40, 80, 40)
+            border_color = (80, 130, 80)
         else:
             return
 
@@ -1683,6 +1965,11 @@ class GameDisplay:
             return BoardClickResult(slot="archive", is_opponent=is_opponent, zone=zone,
                                     pile=zone.archive, pile_name="archive")
 
+        # Check support in effect (face-up pile)
+        if zone.support_in_effect and check_pile_click(self.ZONE_SUPPORT_EFFECT):
+            return BoardClickResult(slot="support_in_effect", is_opponent=is_opponent, zone=zone,
+                                    pile=zone.support_in_effect, pile_name="support_in_effect")
+
         # Check face-down piles
         if zone.main_deck and check_pile_click(self.ZONE_DECK):
             return BoardClickResult(slot="main_deck", is_opponent=is_opponent, zone=zone,
@@ -1757,6 +2044,9 @@ class GameDisplay:
             if self._hand_menu_archive_rect and self._hand_menu_archive_rect.collidepoint(x, y):
                 self._send_hand_card_to_archive()
                 return
+            if self._hand_menu_play_rect and self._hand_menu_play_rect.collidepoint(x, y):
+                self._play_support_card()
+                return
             # click elsewhere closes menu
             self._close_hand_menu()
             return
@@ -1772,6 +2062,48 @@ class GameDisplay:
                     return
             # Click elsewhere closes stack menu but keeps board menu open
             self._close_stack_menu()
+            return
+
+        # handle support menu clicks
+        if self._support_menu_open:
+            # Check submenu first (it's on top)
+            if self._support_submenu_open:
+                cards = self._get_support_submenu_cards()
+                for i, rect in enumerate(self._support_submenu_rects):
+                    if rect.collidepoint(x, y):
+                        card = cards[i]
+                        if self._support_submenu_action == "view":
+                            # Show the selected card in info panel
+                            self.selected_card = card
+                            self.selected_card_hidden = False
+                            self.selected_pile = None
+                            self.selected_pile_cards = None
+                            self._close_support_menu()
+                        elif self._support_submenu_action == "archive":
+                            # Move card to archive
+                            self._archive_support_card(card)
+                            self._close_support_menu()
+                        elif self._support_submenu_action == "attach":
+                            # Enter support attachment mode
+                            self._enter_support_attach_mode(card)
+                        return
+                # Click elsewhere closes submenu but keeps main menu
+                self._close_support_submenu()
+                return
+
+            # Check main menu buttons
+            if self._support_menu_view_rect and self._support_menu_view_rect.collidepoint(x, y):
+                self._open_support_submenu("view")
+                return
+            if self._support_menu_attach_rect and self._support_menu_attach_rect.collidepoint(x, y):
+                self._open_support_submenu("attach")
+                return
+            if self._support_menu_archive_rect and self._support_menu_archive_rect.collidepoint(x, y):
+                self._open_support_submenu("archive")
+                return
+
+            # Click elsewhere closes menu
+            self._close_support_menu()
             return
 
         # handle board menu clicks
@@ -1847,6 +2179,45 @@ class GameDisplay:
 
             # Click elsewhere cancels cheer mode
             self._exit_cheer_mode()
+            return
+
+        # handle support attachment mode - click on holomem to attach support
+        if self._support_attach_mode:
+            if x < self.BOARD_WIDTH and y >= self.BOARD_HALF_HEIGHT:
+                zone = self.engine.board.player_zone
+                small_w, small_h = self.ZONE_CARD_SIZE
+
+                # Check center
+                if zone.center:
+                    cx, cy, cw, ch = self._transform_zone_pos(self.ZONE_CENTER, self.BOARD_HALF_HEIGHT, False)
+                    center_rect = pygame.Rect(cx + (cw - small_w) // 2, cy + (ch - small_h) // 2, small_w, small_h)
+                    if center_rect.collidepoint(x, y):
+                        if self._attach_support_to_slot(zone.center):
+                            return
+
+                # Check collab
+                if zone.collab:
+                    cx, cy, cw, ch = self._transform_zone_pos(self.ZONE_COLLAB, self.BOARD_HALF_HEIGHT, False)
+                    collab_rect = pygame.Rect(cx + (cw - small_w) // 2, cy + (ch - small_h) // 2, small_w, small_h)
+                    if collab_rect.collidepoint(x, y):
+                        if self._attach_support_to_slot(zone.collab):
+                            return
+
+                # Check back slots
+                bx, by, bw, bh = self._transform_zone_pos(self.ZONE_BACK, self.BOARD_HALF_HEIGHT, False)
+                card_w = self.ZONE_CARD_SIZE[0]
+                click_w = card_w * 3
+                click_x = bx + (bw - click_w) // 2
+                back_rect = pygame.Rect(click_x, by, click_w, bh)
+                if back_rect.collidepoint(x, y):
+                    # Find which back slot was clicked
+                    for i, slot in enumerate(zone.back):
+                        if slot:
+                            if self._attach_support_to_slot(slot):
+                                return
+
+            # Click elsewhere cancels support attach mode
+            self._exit_support_attach_mode()
             return
 
         # handle move mode - click on board to move card
@@ -2001,6 +2372,27 @@ class GameDisplay:
                         menu_y = cheer_y + cheer_h // 2 - 40
                         self._open_cheer_menu((menu_x, menu_y))
                         return
+                    # handle support in effect pile
+                    if click_result.pile_name == "support_in_effect":
+                        pile = click_result.pile
+                        if pile:
+                            # If clicking when already selected, open menu
+                            if (self.selected_pile == "support_in_effect" and
+                                self.selected_pile_cards is pile):
+                                is_opp = click_result.is_opponent
+                                y_base = 0 if is_opp else self.BOARD_HALF_HEIGHT
+                                sx, sy, sw, sh = self._transform_zone_pos(
+                                    self.ZONE_SUPPORT_EFFECT, y_base, is_opp)
+                                menu_x = sx + sw + 5
+                                menu_y = sy
+                                self._open_support_menu((menu_x, menu_y), pile, is_opp)
+                                return
+                            # First click - show top card
+                            self.selected_card = pile[-1]
+                            self.selected_card_hidden = False
+                            self.selected_pile = "support_in_effect"
+                            self.selected_pile_cards = pile
+                        return
                     self.selected_pile = click_result.pile_name
                     self.selected_pile_cards = click_result.pile
                     self.selected_card = None
@@ -2044,7 +2436,8 @@ class GameDisplay:
                     level = clicked_card.data.get("level", "")
                     is_bloom = level in ("1st", "2nd")
                     is_placeable = clicked_card.card_type == "holomem" and level in ("debut", "spot")
-                    num_options = 3 + (1 if is_bloom else 0) + (2 if is_placeable else 0)
+                    is_support = clicked_card.card_type == "support"
+                    num_options = 3 + (1 if is_bloom else 0) + (2 if is_placeable else 0) + (1 if is_support else 0)
                     menu_height = 36 * num_options + 5 * (num_options + 1)
                     menu_x = card_x
                     menu_y = card_y - menu_height - 5
@@ -2209,6 +2602,7 @@ class GameDisplay:
                 self._draw_board_menu(screen)
                 self._draw_stack_menu(screen)
                 self._draw_cheer_menu(screen)
+                self._draw_support_menu(screen)
                 self._draw_placement_prompt(screen)
                 self._draw_enlarged_card(screen)
             elif self._state == GameState.DECK_BUILDER:

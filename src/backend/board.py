@@ -5,12 +5,13 @@ from src.backend.cards import Card
 
 
 class HolomemSlot(TypedDict):
-    """A slot on the field containing a holomem and attached cheers."""
+    """A slot on the field containing a holomem and attached cheers/supports."""
     card: Card
     attached_cheers: list[Card]
+    attached_supports: list[Card]  # tool, mascot, fan cards
 
 
-class BackHolomemSlot(TypedDict):
+class BackHolomemSlot(HolomemSlot):
     """
     A back row slot.
 
@@ -18,8 +19,6 @@ class BackHolomemSlot(TypedDict):
     When a holomem returns from collab to back row, it becomes resting
     (deactivated for one turn).
     """
-    card: Card
-    attached_cheers: list[Card]
     resting: bool  # deactivated for one turn after returning from collab
 
 
@@ -33,7 +32,7 @@ class PlayerZone:
     # stage slots
     _center: HolomemSlot | None = field(default=None, repr=False)
     _collab: HolomemSlot | None = field(default=None, repr=False)
-    back: list[BackHolomemSlot | None] = field(default_factory=lambda: [None] * 5)
+    back: list[BackHolomemSlot | None] = field(default_factory=lambda: [None] * 6)
 
     # card piles
     main_deck: list[Card] = field(default_factory=list)
@@ -41,6 +40,7 @@ class PlayerZone:
     archive: list[Card] = field(default_factory=list)
     life: list[Card] = field(default_factory=list)
     holo_power: list[Card] = field(default_factory=list)
+    support_in_effect: list[Card] = field(default_factory=list)
 
     @property
     def oshi(self) -> Card | None:
@@ -67,7 +67,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in center, got {value.card_type}")
-            self._center = HolomemSlot(card=value, attached_cheers=[])
+            self._center = HolomemSlot(card=value, attached_cheers=[], attached_supports=[])
 
     @property
     def collab(self) -> HolomemSlot | None:
@@ -84,7 +84,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in collab, got {value.card_type}")
-            self._collab = HolomemSlot(card=value, attached_cheers=[])
+            self._collab = HolomemSlot(card=value, attached_cheers=[], attached_supports=[])
 
     @property
     def back_holomems(self) -> list[tuple[int, BackHolomemSlot]]:
@@ -118,7 +118,7 @@ class PlayerZone:
         if empty_i < 0 or holomem_count >= 6:
             raise ValueError("back row is full")
         else:
-            self.back[empty_i] = BackHolomemSlot(card=card, attached_cheers=[], resting=resting)
+            self.back[empty_i] = BackHolomemSlot(card=card, attached_cheers=[], attached_supports=[], resting=resting)
             return empty_i
 
     def remove_from_back(self, card: Card) -> BackHolomemSlot | None:
@@ -153,7 +153,7 @@ class PlayerZone:
             raise ValueError(f"only holomem cards can be placed in back row, got {card.card_type}")
         if slot_index < 0 or slot_index >= 5:
             raise ValueError(f"back row slot index must be 0-4, got {slot_index}")
-        self.back[slot_index] = BackHolomemSlot(card=card, attached_cheers=[], resting=resting)
+        self.back[slot_index] = BackHolomemSlot(card=card, attached_cheers=[], attached_supports=[], resting=resting)
 
     @staticmethod
     def attach_cheer(slot: HolomemSlot | BackHolomemSlot, card: Card) -> None:
@@ -161,6 +161,47 @@ class PlayerZone:
         if card.card_type != "cheer":
             raise ValueError(f"only cheer cards can be attached, got {card.card_type}")
         slot["attached_cheers"].append(card)
+
+    @staticmethod
+    def can_attach_support(slot: HolomemSlot | BackHolomemSlot, card: Card) -> bool:
+        """
+        Check if a support card can be attached to the holomem.
+
+        Rules:
+        - Only tool, mascot, and fan subtypes can be attached
+        - Each holomem can have at most 1 tool
+        - Each holomem can have at most 1 mascot
+        - Each holomem can have any number of fans
+        """
+        if card.card_type != "support":
+            return False
+        subtype = card.data.get("subtype", "")
+        if subtype not in ("tool", "mascot", "fan"):
+            return False
+
+        attached = slot.get("attached_supports", [])
+        if subtype == "fan":
+            return True  # unlimited fans
+        # Check if already has a tool or mascot
+        for attached_card in attached:
+            if attached_card.data.get("subtype", "") == subtype:
+                return False
+        return True
+
+    @staticmethod
+    def attach_support(slot: HolomemSlot | BackHolomemSlot, card: Card) -> bool:
+        """
+        Attach a support card to a holomem if allowed.
+
+        Returns True if attached successfully, False otherwise.
+        """
+        if not PlayerZone.can_attach_support(slot, card):
+            return False
+        # Ensure the field exists (for backward compatibility)
+        if "attached_supports" not in slot:
+            slot["attached_supports"] = []
+        slot["attached_supports"].append(card)
+        return True
 
 
 @dataclass
