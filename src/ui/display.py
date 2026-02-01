@@ -183,11 +183,29 @@ class GameDisplay:
         self._board_menu_archive_rect: Optional[pygame.Rect] = None
         self._board_menu_hand_rect: Optional[pygame.Rect] = None
         self._board_menu_flip_rect: Optional[pygame.Rect] = None
+        self._board_menu_stack_rect: Optional[pygame.Rect] = None
+
+        # Stack submenu state
+        self._stack_menu_open: bool = False
+        self._stack_menu_pos: tuple[int, int] = (0, 0)
+        self._stack_menu_cards: list = []
+        self._stack_menu_rects: list[pygame.Rect] = []
 
         # Move mode state
         self._move_mode: bool = False
         self._move_source_slot: Optional[str] = None
         self._move_source_zone: Optional[PlayerZone] = None
+
+        # Cheer deck menu state
+        self._cheer_menu_open: bool = False
+        self._cheer_menu_pos: tuple[int, int] = (0, 0)
+        self._cheer_menu_holomem_rect: Optional[pygame.Rect] = None
+        self._cheer_menu_life_rect: Optional[pygame.Rect] = None
+        self._cheer_menu_view_rect: Optional[pygame.Rect] = None
+
+        # Cheer attachment mode state
+        self._cheer_mode: bool = False
+        self._cheer_card: Optional[Card] = None
 
     def _load_locale(self):
         """Load locale file based on current language."""
@@ -426,6 +444,10 @@ class GameDisplay:
         elif self._bloom_mode and is_player and self._can_bloom_onto(slot):
             highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
             pygame.draw.rect(screen, (255, 100, 150), highlight_rect, 3)
+        # highlight valid cheer targets in orange (only for player's cards)
+        elif self._cheer_mode and is_player and slot is not None:
+            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
+            pygame.draw.rect(screen, (255, 180, 100), highlight_rect, 3)
 
         # draw resting indicator (dimmed overlay)
         if resting:
@@ -1047,6 +1069,29 @@ class GameDisplay:
         self._board_menu_open = False
         self._board_menu_slot = None
         self._board_menu_zone = None
+        self._close_stack_menu()
+
+    def _open_stack_menu(self):
+        """Open the stack submenu showing stacked cards."""
+        if not self._board_menu_slot or not self._board_menu_zone:
+            return
+        slot_data = self._get_slot_data(self._board_menu_slot, self._board_menu_zone)
+        if not slot_data:
+            return
+        stacked = slot_data.get("stacked_cards", [])
+        if not stacked:
+            return
+        # Position to the right of the board menu
+        menu_x, menu_y = self._board_menu_pos
+        self._stack_menu_pos = (menu_x + 145, menu_y)
+        self._stack_menu_cards = list(stacked)
+        self._stack_menu_open = True
+
+    def _close_stack_menu(self):
+        """Close the stack submenu."""
+        self._stack_menu_open = False
+        self._stack_menu_cards = []
+        self._stack_menu_rects = []
 
     def _enter_move_mode(self):
         """Enter move mode with the selected slot."""
@@ -1060,6 +1105,61 @@ class GameDisplay:
         self._move_mode = False
         self._move_source_slot = None
         self._move_source_zone = None
+
+    def _open_cheer_menu(self, pos: tuple[int, int]):
+        """Open the cheer deck context menu."""
+        self._cheer_menu_open = True
+        self._cheer_menu_pos = pos
+
+    def _close_cheer_menu(self):
+        """Close the cheer deck context menu."""
+        self._cheer_menu_open = False
+
+    def _enter_cheer_mode(self):
+        """Enter cheer attachment mode."""
+        zone = self.engine.board.player_zone
+        if not zone.cheer_deck:
+            return
+        self._cheer_card = zone.cheer_deck.pop()
+        self._cheer_mode = True
+        self._close_cheer_menu()
+
+    def _exit_cheer_mode(self):
+        """Exit cheer attachment mode."""
+        # Return cheer card to deck if cancelled
+        if self._cheer_card:
+            self.engine.board.player_zone.cheer_deck.append(self._cheer_card)
+        self._cheer_mode = False
+        self._cheer_card = None
+
+    def _attach_cheer_to_slot(self, slot_data: dict) -> bool:
+        """Attach the cheer card to a holomem slot."""
+        if not self._cheer_card or not slot_data:
+            return False
+        if "attached_cheers" not in slot_data:
+            slot_data["attached_cheers"] = []
+        slot_data["attached_cheers"].append(self._cheer_card)
+        self._cheer_card = None
+        self._cheer_mode = False
+        return True
+
+    def _add_cheer_to_life(self):
+        """Add the top cheer card to the life pile."""
+        zone = self.engine.board.player_zone
+        if not zone.cheer_deck:
+            return
+        cheer = zone.cheer_deck.pop()
+        zone.life.append(cheer)
+        self._close_cheer_menu()
+
+    def _view_cheer_top(self):
+        """View the top card of the cheer deck in the info panel."""
+        zone = self.engine.board.player_zone
+        if not zone.cheer_deck:
+            return
+        self.selected_card = zone.cheer_deck[-1]
+        self.selected_card_hidden = False
+        self._close_cheer_menu()
 
     def _perform_move(self, dest_slot: str) -> bool:
         """Move card from source slot to destination. Returns True if successful."""
@@ -1311,11 +1411,24 @@ class GameDisplay:
         row_height = 36
         padding = 5
 
-        # Reset flip rect
+        # Reset rects
         self._board_menu_flip_rect = None
+        self._board_menu_stack_rect = None
 
-        # Background (4 options: Move, Flip, To Archive, To Hand)
-        dropdown_height = row_height * 4 + padding * 5
+        # Check if there are stacked cards
+        has_stack = False
+        if self._board_menu_slot and self._board_menu_zone:
+            slot_data = self._get_slot_data(self._board_menu_slot, self._board_menu_zone)
+            if slot_data:
+                has_stack = len(slot_data.get("stacked_cards", [])) > 0
+
+        # Count options
+        num_options = 4  # Move, Flip, To Archive, To Hand
+        if has_stack:
+            num_options += 1
+
+        # Background
+        dropdown_height = row_height * num_options + padding * (num_options + 1)
         dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
         pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
         pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
@@ -1340,6 +1453,16 @@ class GameDisplay:
         screen.blit(flip_text, flip_text.get_rect(center=self._board_menu_flip_rect.center))
         current_row += 1
 
+        # "View Stack" button (only if there are stacked cards)
+        if has_stack:
+            row_y = y + padding + current_row * (row_height + padding)
+            self._board_menu_stack_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            pygame.draw.rect(screen, (100, 80, 120), self._board_menu_stack_rect)
+            pygame.draw.rect(screen, (130, 110, 150), self._board_menu_stack_rect, 1)
+            stack_text = render_text_fit(self._t("view_stack"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+            screen.blit(stack_text, stack_text.get_rect(center=self._board_menu_stack_rect.center))
+            current_row += 1
+
         # "To Archive" button
         row_y = y + padding + current_row * (row_height + padding)
         self._board_menu_archive_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
@@ -1357,6 +1480,83 @@ class GameDisplay:
         hand_text = render_text_fit(self._t("to_hand"), width - padding * 4, self._font_name, 22, (255, 255, 255))
         screen.blit(hand_text, hand_text.get_rect(center=self._board_menu_hand_rect.center))
 
+    def _draw_stack_menu(self, screen: pygame.Surface):
+        """Draw the stack submenu showing stacked cards."""
+        if not self._stack_menu_open or not self._stack_menu_cards:
+            return
+
+        x, y = self._stack_menu_pos
+        width = 180
+        row_height = 32
+        padding = 5
+
+        num_cards = len(self._stack_menu_cards)
+        dropdown_height = row_height * num_cards + padding * (num_cards + 1)
+        dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
+        pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
+        pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
+
+        self._stack_menu_rects = []
+        for i, card in enumerate(self._stack_menu_cards):
+            row_y = y + padding + i * (row_height + padding)
+            item_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+            self._stack_menu_rects.append(item_rect)
+
+            pygame.draw.rect(screen, (70, 70, 90), item_rect)
+            pygame.draw.rect(screen, (100, 100, 120), item_rect, 1)
+
+            # Display level and name
+            level = card.data.get("level", "")
+            lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
+            name = lang_data.get("name", "Unknown")
+            display_text = f"{level} - {name}" if level else name
+            text_surf = render_text_fit(display_text, width - padding * 4, self._font_name, 18, (255, 255, 255))
+            screen.blit(text_surf, text_surf.get_rect(center=item_rect.center))
+
+    def _draw_cheer_menu(self, screen: pygame.Surface):
+        """Draw the cheer deck context menu."""
+        if not self._cheer_menu_open:
+            return
+
+        x, y = self._cheer_menu_pos
+        width = 140
+        row_height = 36
+        padding = 5
+
+        # Background (3 options: To Holomem, To LIFE, View Top)
+        dropdown_height = row_height * 3 + padding * 4
+        dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
+        pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
+        pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
+
+        current_row = 0
+
+        # "View Top" button
+        row_y = y + padding + current_row * (row_height + padding)
+        self._cheer_menu_view_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+        pygame.draw.rect(screen, (80, 100, 100), self._cheer_menu_view_rect)
+        pygame.draw.rect(screen, (110, 130, 130), self._cheer_menu_view_rect, 1)
+        view_text = render_text_fit(self._t("view_top"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+        screen.blit(view_text, view_text.get_rect(center=self._cheer_menu_view_rect.center))
+        current_row += 1
+
+        # "To Holomem" button
+        row_y = y + padding + current_row * (row_height + padding)
+        self._cheer_menu_holomem_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+        pygame.draw.rect(screen, (100, 80, 120), self._cheer_menu_holomem_rect)
+        pygame.draw.rect(screen, (130, 110, 150), self._cheer_menu_holomem_rect, 1)
+        holomem_text = render_text_fit(self._t("to_holomem"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+        screen.blit(holomem_text, holomem_text.get_rect(center=self._cheer_menu_holomem_rect.center))
+        current_row += 1
+
+        # "To LIFE" button
+        row_y = y + padding + current_row * (row_height + padding)
+        self._cheer_menu_life_rect = pygame.Rect(x + padding, row_y, width - padding * 2, row_height)
+        pygame.draw.rect(screen, (120, 100, 80), self._cheer_menu_life_rect)
+        pygame.draw.rect(screen, (150, 130, 110), self._cheer_menu_life_rect, 1)
+        life_text = render_text_fit(self._t("to_life"), width - padding * 4, self._font_name, 22, (255, 255, 255))
+        screen.blit(life_text, life_text.get_rect(center=self._cheer_menu_life_rect.center))
+
     def _draw_placement_prompt(self, screen: pygame.Surface):
         """Draw the placement, bloom, or move mode prompt."""
         if self._placement_mode:
@@ -1371,6 +1571,10 @@ class GameDisplay:
             prompt_text = self._t("move_prompt")
             bg_color = (40, 60, 80)
             border_color = (80, 100, 130)
+        elif self._cheer_mode:
+            prompt_text = self._t("cheer_prompt")
+            bg_color = (80, 60, 40)
+            border_color = (130, 100, 80)
         else:
             return
 
@@ -1557,6 +1761,19 @@ class GameDisplay:
             self._close_hand_menu()
             return
 
+        # handle stack menu clicks (check before board menu since it's on top)
+        if self._stack_menu_open:
+            for i, rect in enumerate(self._stack_menu_rects):
+                if rect.collidepoint(x, y):
+                    # Show the stacked card in info panel
+                    self.selected_card = self._stack_menu_cards[i]
+                    self.selected_card_hidden = False
+                    self._close_stack_menu()
+                    return
+            # Click elsewhere closes stack menu but keeps board menu open
+            self._close_stack_menu()
+            return
+
         # handle board menu clicks
         if self._board_menu_open:
             if self._board_menu_move_rect and self._board_menu_move_rect.collidepoint(x, y):
@@ -1564,6 +1781,9 @@ class GameDisplay:
                 return
             if self._board_menu_flip_rect and self._board_menu_flip_rect.collidepoint(x, y):
                 self._flip_board_card()
+                return
+            if self._board_menu_stack_rect and self._board_menu_stack_rect.collidepoint(x, y):
+                self._open_stack_menu()
                 return
             if self._board_menu_archive_rect and self._board_menu_archive_rect.collidepoint(x, y):
                 self._move_to_archive()
@@ -1573,6 +1793,60 @@ class GameDisplay:
                 return
             # click elsewhere closes menu
             self._close_board_menu()
+            return
+
+        # handle cheer menu clicks
+        if self._cheer_menu_open:
+            if self._cheer_menu_holomem_rect and self._cheer_menu_holomem_rect.collidepoint(x, y):
+                self._enter_cheer_mode()
+                return
+            if self._cheer_menu_life_rect and self._cheer_menu_life_rect.collidepoint(x, y):
+                self._add_cheer_to_life()
+                return
+            if self._cheer_menu_view_rect and self._cheer_menu_view_rect.collidepoint(x, y):
+                self._view_cheer_top()
+                return
+            # click elsewhere closes menu
+            self._close_cheer_menu()
+            return
+
+        # handle cheer mode - click on holomem to attach cheer
+        if self._cheer_mode:
+            if x < self.BOARD_WIDTH and y >= self.BOARD_HALF_HEIGHT:
+                zone = self.engine.board.player_zone
+                small_w, small_h = self.ZONE_CARD_SIZE
+
+                # Check center
+                if zone.center:
+                    cx, cy, cw, ch = self._transform_zone_pos(self.ZONE_CENTER, self.BOARD_HALF_HEIGHT, False)
+                    center_rect = pygame.Rect(cx + (cw - small_w) // 2, cy + (ch - small_h) // 2, small_w, small_h)
+                    if center_rect.collidepoint(x, y):
+                        if self._attach_cheer_to_slot(zone.center):
+                            return
+
+                # Check collab
+                if zone.collab:
+                    cx, cy, cw, ch = self._transform_zone_pos(self.ZONE_COLLAB, self.BOARD_HALF_HEIGHT, False)
+                    collab_rect = pygame.Rect(cx + (cw - small_w) // 2, cy + (ch - small_h) // 2, small_w, small_h)
+                    if collab_rect.collidepoint(x, y):
+                        if self._attach_cheer_to_slot(zone.collab):
+                            return
+
+                # Check back slots
+                bx, by, bw, bh = self._transform_zone_pos(self.ZONE_BACK, self.BOARD_HALF_HEIGHT, False)
+                card_w = self.ZONE_CARD_SIZE[0]
+                click_w = card_w * 3
+                click_x = bx + (bw - click_w) // 2
+                back_rect = pygame.Rect(click_x, by, click_w, bh)
+                if back_rect.collidepoint(x, y):
+                    # Find which back slot was clicked
+                    for i, slot in enumerate(zone.back):
+                        if slot:
+                            if self._attach_cheer_to_slot(slot):
+                                return
+
+            # Click elsewhere cancels cheer mode
+            self._exit_cheer_mode()
             return
 
         # handle move mode - click on board to move card
@@ -1718,6 +1992,14 @@ class GameDisplay:
                         dropdown_x = deck_x + deck_w // 2 - 80  # center dropdown
                         dropdown_y = deck_y + deck_h + 5
                         self._open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
+                        return
+                    # open menu for player's cheer deck (to the right of the pile)
+                    if click_result.pile_name == "cheer_deck" and not click_result.is_opponent:
+                        cheer_x, cheer_y, cheer_w, cheer_h = self._transform_zone_pos(
+                            self.ZONE_CHEER_DECK, self.BOARD_HALF_HEIGHT, False)
+                        menu_x = cheer_x + cheer_w + 5
+                        menu_y = cheer_y + cheer_h // 2 - 40
+                        self._open_cheer_menu((menu_x, menu_y))
                         return
                     self.selected_pile = click_result.pile_name
                     self.selected_pile_cards = click_result.pile
@@ -1925,6 +2207,8 @@ class GameDisplay:
                 self._draw_deck_dropdown(screen)
                 self._draw_hand_menu(screen)
                 self._draw_board_menu(screen)
+                self._draw_stack_menu(screen)
+                self._draw_cheer_menu(screen)
                 self._draw_placement_prompt(screen)
                 self._draw_enlarged_card(screen)
             elif self._state == GameState.DECK_BUILDER:

@@ -74,5 +74,10 @@
     "to_hand": "To Hand",
     "to_deck": "To Deck",
     "all_to_deck": "All to Deck",
-    "flip": "Flip"
+    "flip": "Flip",
+    "view_stack": "Other Cards",
+    "to_holomem": "Send to Holomem",
+    "to_life": "Add to LIFE",
+    "cheer_prompt": "Choose a Holomem",
+    "view_top": "View Top"
 }

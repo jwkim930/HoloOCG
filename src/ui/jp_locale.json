@@ -74,5 +74,10 @@
     "to_hand": "手札へ",
     "to_deck": "デッキへ",
     "all_to_deck": "全てデッキへ",
-    "flip": "反転"
+    "flip": "反転",
+    "view_stack": "他カード",
+    "to_holomem": "ホロメンに送る",
+    "to_life": "LIFEに足す",
+    "cheer_prompt": "ホロメンを選んでください",
+    "view_top": "一枚見る"
 }
