@@ -67,5 +67,12 @@
     "place_face_down": "裏向きに置く",
     "place_prompt": "ポジションを選んでください",
     "bloom": "Bloom",
-    "bloom_prompt": "ブルームさせるホロメンを選んでください"
+    "bloom_prompt": "ブルームさせるホロメンを選んでください",
+    "move": "移動",
+    "move_prompt": "移動先を選んでください",
+    "to_archive": "アーカイブへ",
+    "to_hand": "手札へ",
+    "to_deck": "デッキへ",
+    "all_to_deck": "全てデッキへ",
+    "flip": "反転"
 }
