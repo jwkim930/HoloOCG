@@ -226,6 +226,15 @@ class GameDisplay:
         self._support_attach_mode: bool = False
         self._support_attach_card: Optional[Card] = None
 
+        # holo Power menu
+        self._holo_power_menu_open: bool = False
+        self._holo_power_menu_pos: tuple[int, int] = (0, 0)
+        self._holo_power_menu_archive_rect: Optional[pygame.Rect] = None
+        self._holo_power_menu_input_active: bool = False
+        self._holo_power_menu_input_text: str = ""
+        self._holo_power_menu_input_rect: Optional[pygame.Rect] = None
+        self._holo_power_menu_confirm_rect: Optional[pygame.Rect] = None
+
     def _load_locale(self):
         """Load locale file based on current language."""
         locale_path = os.path.join(ROOT_DIR, "src", "ui", f"{self.lang.lower()}_locale.json")
@@ -972,6 +981,81 @@ class GameDisplay:
         hp_text = render_text_fit(self._t("to_holo_power"), width - padding * 4, self._font_name, 24, (255, 255, 255))
         hp_rect = hp_text.get_rect(center=self._deck_dropdown_holopower_rect.center)
         screen.blit(hp_text, hp_rect)
+
+    def _move_holo_power_to_archive(self, count: int):
+        """Move top card from holo Power pile to archive."""
+        if (not self.engine.board.player_zone
+                or not self.engine.board.player_zone.holo_power
+                or len(self.engine.board.player_zone.holo_power) < count):
+            return
+        zone = self.engine.board.player_zone
+        for _ in range(count):
+            card = zone.holo_power.pop(len(zone.holo_power) - 1)
+            self.engine.board.player_zone.archive.append(card)
+
+    def _open_holo_power_menu(self, pos: tuple[int, int]):
+        """Open the holo Power context menu at the given position."""
+        self._holo_power_menu_open = True
+        self._holo_power_menu_pos = pos
+        self._holo_power_menu_input_active = False
+        self._holo_power_menu_input_text = ""
+
+    def _close_holo_power_menu(self):
+        """Close the holo Power context menu."""
+        self._holo_power_menu_open = False
+        self._holo_power_menu_pos = None
+        self._holo_power_menu_input_active = False
+        self._holo_power_menu_input_text = ""
+        pygame.key.stop_text_input()
+
+    def _draw_holo_power_menu(self, screen: pygame.Surface):
+        """Draw the holo Power context menu."""
+        if not self._holo_power_menu_open:
+            return
+
+        x, y = self._holo_power_menu_pos
+        width = 200
+        row_height = 36
+        padding = 5
+
+        # Background
+        dropdown_height = row_height + padding * 2
+        dropdown_rect = pygame.Rect(x, y, width, dropdown_height)
+        pygame.draw.rect(screen, (50, 50, 60), dropdown_rect)
+        pygame.draw.rect(screen, (90, 90, 100), dropdown_rect, 2)
+
+        # "Archive N" row: label + input + OK button
+        row_y = y + padding
+        label_width = 85
+        input_width = 50
+        button_width = 40
+
+        # Label
+        draw_label = render_text_fit(self._t("power_archive"), label_width, self._font_name, 20, (200, 200, 200))
+        screen.blit(draw_label, (x + padding + 2, row_y + (row_height - draw_label.get_height()) // 2))
+
+        # Input field
+        input_x = x + padding + label_width + 5
+        self._holo_power_menu_input_rect = pygame.Rect(input_x, row_y + 2, input_width, row_height - 4)
+        input_bg_color = (90, 90, 100) if self._holo_power_menu_input_active else (60, 60, 70)
+        pygame.draw.rect(screen, input_bg_color, self._holo_power_menu_input_rect)
+        border_color = (150, 150, 200) if self._holo_power_menu_input_active else (80, 80, 90)
+        pygame.draw.rect(screen, border_color, self._holo_power_menu_input_rect, 2)
+
+        # Input text
+        if self._holo_power_menu_input_text:
+            input_text = render_text_fit(self._holo_power_menu_input_text, input_width - 8, self._font_name, 20, (255, 255, 255))
+            input_text_rect = input_text.get_rect(center=self._holo_power_menu_input_rect.center)
+            screen.blit(input_text, input_text_rect)
+
+        # OK button
+        ok_x = input_x + input_width + 5
+        self._holo_power_menu_confirm_rect = pygame.Rect(ok_x, row_y + 2, button_width, row_height - 4)
+        pygame.draw.rect(screen, (70, 100, 70), self._holo_power_menu_confirm_rect)
+        pygame.draw.rect(screen, (100, 130, 100), self._holo_power_menu_confirm_rect, 1)
+        ok_text = render_text_fit(self._t("draw_confirm"), button_width - 6, self._font_name, 18, (255, 255, 255))
+        ok_rect = ok_text.get_rect(center=self._holo_power_menu_confirm_rect.center)
+        screen.blit(ok_text, ok_rect)
 
     def _open_hand_menu(self, pos: tuple[int, int], card: Card):
         """Open the hand card context menu."""
@@ -2024,6 +2108,23 @@ class GameDisplay:
             self._close_deck_dropdown()
             return
 
+        # handle holo Power menu clicks
+        if self._holo_power_menu_open:
+            if self._holo_power_menu_input_rect and self._holo_power_menu_input_rect.collidepoint(x, y):
+                self._holo_power_menu_input_active = True
+                pygame.key.start_text_input()
+                pygame.key.set_text_input_rect(self._holo_power_menu_input_rect)
+                return
+            if self._holo_power_menu_confirm_rect and self._holo_power_menu_confirm_rect.collidepoint(x, y):
+                if self._holo_power_menu_input_text.isdigit():
+                    count = int(self._holo_power_menu_input_text)
+                    if count > 0:
+                        self._move_holo_power_to_archive(count)
+                self._close_holo_power_menu()
+                return
+            # click elsewhere closes menu
+            self._close_holo_power_menu()
+            return
         # handle hand menu clicks
         if self._hand_menu_open:
             if self._hand_menu_faceup_rect and self._hand_menu_faceup_rect.collidepoint(x, y):
@@ -2364,6 +2465,10 @@ class GameDisplay:
                         dropdown_y = deck_y + deck_h + 5
                         self._open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
                         return
+                    # open context menu for player's holo Power
+                    if click_result.pile_name == "holo_power" and not click_result.is_opponent:
+                        self._open_holo_power_menu((x + 10, y + 10))
+                        return
                     # open menu for player's cheer deck (to the right of the pile)
                     if click_result.pile_name == "cheer_deck" and not click_result.is_opponent:
                         cheer_x, cheer_y, cheer_w, cheer_h = self._transform_zone_pos(
@@ -2561,15 +2666,26 @@ class GameDisplay:
                     if self._state == GameState.GAME:
                         if self._deck_dropdown_open and self._deck_dropdown_input_active:
                             if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
-                                if self._deck_dropdown_input_text.isdigit():
-                                    count = int(self._deck_dropdown_input_text)
-                                    if count > 0:
-                                        self._draw_cards_from_deck(count)
-                                self._close_deck_dropdown()
+                                    if self._deck_dropdown_input_text.isdigit():
+                                        count = int(self._deck_dropdown_input_text)
+                                        if count > 0:
+                                            self._draw_cards_from_deck(count)
+                                    self._close_deck_dropdown()
                             elif event.key == pygame.K_ESCAPE:
                                 self._close_deck_dropdown()
                             elif event.key == pygame.K_BACKSPACE:
                                 self._deck_dropdown_input_text = self._deck_dropdown_input_text[:-1]
+                        if self._holo_power_menu_open and self._holo_power_menu_input_active:
+                            if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
+                                    if self._holo_power_menu_input_text.isdigit():
+                                        count = int(self._holo_power_menu_input_text)
+                                        if count > 0:
+                                            self._move_holo_power_to_archive(count)
+                                    self._close_holo_power_menu()
+                            elif event.key == pygame.K_ESCAPE:
+                                self._close_holo_power_menu()
+                            elif event.key == pygame.K_BACKSPACE:
+                                self._holo_power_menu_input_text = self._holo_power_menu_input_text[:-1]
                     elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
@@ -2579,6 +2695,10 @@ class GameDisplay:
                             # only accept digits
                             if event.text.isdigit():
                                 self._deck_dropdown_input_text += event.text
+                        if self._holo_power_menu_open and self._holo_power_menu_input_active:
+                            # only accept digits
+                            if event.text.isdigit():
+                                self._holo_power_menu_input_text += event.text
                     elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
@@ -2598,6 +2718,7 @@ class GameDisplay:
                 self._draw_info_panel(screen)
                 self._draw_hand(screen)
                 self._draw_deck_dropdown(screen)
+                self._draw_holo_power_menu(screen)
                 self._draw_hand_menu(screen)
                 self._draw_board_menu(screen)
                 self._draw_stack_menu(screen)
