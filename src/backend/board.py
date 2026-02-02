@@ -9,6 +9,8 @@ class HolomemSlot(TypedDict):
     card: Card
     attached_cheers: list[Card]
     attached_supports: list[Card]  # tool, mascot, fan cards
+    face_up: bool
+    stacked_cards: list[Card]
 
 
 class BackHolomemSlot(HolomemSlot):
@@ -32,7 +34,7 @@ class PlayerZone:
     # stage slots
     _center: HolomemSlot | None = field(default=None, repr=False)
     _collab: HolomemSlot | None = field(default=None, repr=False)
-    back: list[BackHolomemSlot | None] = field(default_factory=lambda: [None] * 6)
+    _back: list[BackHolomemSlot] = field(default_factory=list)
 
     # card piles
     main_deck: list[Card] = field(default_factory=list)
@@ -67,7 +69,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in center, got {value.card_type}")
-            self._center = HolomemSlot(card=value, attached_cheers=[], attached_supports=[])
+            self._center = HolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[])
 
     @property
     def collab(self) -> HolomemSlot | None:
@@ -84,76 +86,80 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in collab, got {value.card_type}")
-            self._collab = HolomemSlot(card=value, attached_cheers=[], attached_supports=[])
+            self._collab = HolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[])
 
     @property
-    def back_holomems(self) -> list[tuple[int, BackHolomemSlot]]:
-        """Return list of (index, slot) for filled back row slots."""
-        return [(i, slot) for i, slot in enumerate(self.back) if slot is not None]
+    def back(self) -> list[BackHolomemSlot]:
+        """Return the back row slots. Use add_to_back/remove_from_back to modify."""
+        return list(self._back)
 
-    def add_to_back(self, card: Card, resting: bool = False) -> int:
+    def add_to_back(self, value: Card | BackHolomemSlot, resting: bool = False) -> int:
         """
-        Add a holomem to the first available back row slot.
+        Add a holomem to the back row.
 
-        :param card: The holomem card to add.
-        :param resting: Whether the holomem is resting.
-        :return: The slot index where the card was placed.
-        :raises ValueError: If card is not a holomem or back row is full.
+        :param value: The holomem card/slot to add.
+        :param resting: Whether the holomem is resting. Ignored if value is BackHolomemSlot.
+        :return: The slot index where the card was placed, or -1 if field is full.
+        :raises ValueError: If card is not a holomem.
         """
-        if card.card_type != "holomem":
-            raise ValueError(f"only holomem cards can be placed in back row, got {card.card_type}")
-        # there can be up to 6 holomems in field
-        holomem_count = 0
-        if self.center is not None:
-            holomem_count += 1
-        if self.collab is not None:
-            holomem_count += 1
-        empty_i = -1
-        for i, slot in enumerate(self.back):
-            if slot is None:
-                if empty_i < 0:
-                    empty_i = i
-            else:
-                holomem_count += 1
-        if empty_i < 0 or holomem_count >= 6:
-            raise ValueError("back row is full")
+        if isinstance(value, Card):
+            if value.card_type != "holomem":
+                raise ValueError(f"only holomem cards can be placed in back row, got {value.card_type}")
+            value = BackHolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[], resting=resting)
+        if isinstance(value, dict) and "resting" in value.keys():
+            if "resting" in value.keys():
+                # it's BackHolomemSlot
+                # there can be up to 6 holomems on the field
+                holomem_count = len(self._back)
+                if self.center is not None:
+                    holomem_count += 1
+                if self.collab is not None:
+                    holomem_count += 1
+                if holomem_count >= 6:
+                    return -1
+                self._back.append(value)
         else:
-            self.back[empty_i] = BackHolomemSlot(card=card, attached_cheers=[], attached_supports=[], resting=resting)
-            return empty_i
+            raise TypeError(f"only BackHolomemSlot or Card can be added in back row, got {type(value)}")
+        return len(self._back) - 1
 
     def remove_from_back(self, card: Card) -> BackHolomemSlot | None:
         """
         Remove a holomem from the back row by card reference.
 
+        Note: Remaining cards will shift to fill the gap (indices change).
+
         :param card: The card to remove.
         :return: The removed slot, or None if not found.
         """
-        for i, slot in enumerate(self.back):
-            if slot is not None and slot["card"] is card:
-                removed = self.back[i]
-                self.back[i] = None
-                return removed
+        for i, slot in enumerate(self._back):
+            if slot["card"] is card:
+                return self._back.pop(i)
         return None
 
-    def find_in_back(self, card: Card) -> tuple[int, BackHolomemSlot] | None:
+    def pop_from_back(self, back_index: int) -> BackHolomemSlot | None:
+        """
+        Remove a holomem from the back row by index.
+
+        Note: Remaining cards will shift to fill teh gap (indiecs change).
+
+        :param back_index: The index of the card to remove.
+        :return: The removed slot, or None if not found.
+        """
+        if back_index in range(len(self._back)):
+            return self._back.pop(back_index)
+        return None
+
+    def find_in_back(self, card: Card) -> BackHolomemSlot | None:
         """
         Find a card in the back row.
 
         :param card: The card to find.
         :return: Tuple of (index, slot) if found, None otherwise.
         """
-        for i, slot in enumerate(self.back):
-            if slot is not None and slot["card"] is card:
-                return (i, slot)
+        for slot in self._back:
+            if slot["card"] is card:
+                return slot
         return None
-
-    def place_back(self, card: Card, slot_index: int, resting: bool = False) -> None:
-        """Place a holomem in a specific back row slot."""
-        if card.card_type != "holomem":
-            raise ValueError(f"only holomem cards can be placed in back row, got {card.card_type}")
-        if slot_index < 0 or slot_index >= 5:
-            raise ValueError(f"back row slot index must be 0-4, got {slot_index}")
-        self.back[slot_index] = BackHolomemSlot(card=card, attached_cheers=[], attached_supports=[], resting=resting)
 
     @staticmethod
     def attach_cheer(slot: HolomemSlot | BackHolomemSlot, card: Card) -> None:

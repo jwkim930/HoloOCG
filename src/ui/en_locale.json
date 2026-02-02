@@ -61,6 +61,7 @@
     "sort_subtype": "Type",
     "draw_1": "Draw 1",
     "draw_n": "Draw",
+    "draw_count": "Count",
     "draw_confirm": "OK",
     "to_holo_power": "Add holo Power",
     "place_face_up": "Place Face Up",

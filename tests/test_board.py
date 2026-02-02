@@ -51,16 +51,21 @@ class TestPlayerZone(TestCase):
     def test_add_to_back_full(self):
         for i in range(5):
             self.zone.add_to_back(Card('hBP03-011', 'C', 'Booster Pack – Elite Spark'))
-        with self.assertRaises(ValueError):
-            self.zone.add_to_back(self.holomem1)
+        # With center/collab empty, we have 5 holomems. Adding one more would reach max 6.
+        idx = self.zone.add_to_back(self.holomem1)
+        self.assertEqual(idx, 5)  # Added at index 5
+        # Now adding another should return -1 (field is full)
+        idx = self.zone.add_to_back(self.holomem2)
+        self.assertEqual(idx, -1)
 
     def test_remove_from_back(self):
         self.zone.add_to_back(self.holomem1)
         self.zone.add_to_back(self.holomem2)
         removed = self.zone.remove_from_back(self.holomem1)
         self.assertEqual(removed["card"], self.holomem1)
-        self.assertIsNone(self.zone.back[0])
-        self.assertIsNotNone(self.zone.back[1])
+        # After removal, holomem2 shifts to index 0
+        self.assertEqual(len(self.zone.back), 1)
+        self.assertEqual(self.zone.back[0]["card"], self.holomem2)
 
     def test_remove_from_back_not_found(self):
         self.zone.add_to_back(self.holomem1)
@@ -71,18 +76,17 @@ class TestPlayerZone(TestCase):
         self.zone.add_to_back(self.holomem1)
         self.zone.add_to_back(self.holomem2, resting=True)
         result = self.zone.find_in_back(self.holomem2)
-        self.assertEqual(result[0], 1)
-        self.assertEqual(result[1]["resting"], True)
+        self.assertEqual(result["resting"], True)
 
     def test_find_in_back_not_found(self):
         self.zone.add_to_back(self.holomem1)
         result = self.zone.find_in_back(self.holomem2)
         self.assertIsNone(result)
 
-    def test_back_holomems(self):
+    def test_back_list(self):
         self.zone.add_to_back(self.holomem1)
         self.zone.add_to_back(self.holomem2)
-        holomems = self.zone.back_holomems
-        self.assertEqual(len(holomems), 2)
-        self.assertEqual(holomems[0][0], 0)
-        self.assertEqual(holomems[1][0], 1)
+        back = self.zone.back
+        self.assertEqual(len(back), 2)
+        self.assertEqual(back[0]["card"], self.holomem1)
+        self.assertEqual(back[1]["card"], self.holomem2)

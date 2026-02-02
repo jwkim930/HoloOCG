@@ -188,3 +188,99 @@ def render_text_wrapped(text: str, max_width: int, color: tuple, font_name: str,
             return lines, line_height
 
     return lines, line_height
+
+
+def calc_centered_spacing(zone_width: int, item_width: int, count: int,
+                          max_no_overlap: int = 3) -> tuple[int, int]:
+    """
+    Calculate start position offset and spacing for centered items.
+
+    Used for centering cards in a zone, handling overlap when there are too many items.
+
+    Args:
+        zone_width: Width of the zone to center items in
+        item_width: Width of each item
+        count: Number of items
+        max_no_overlap: Maximum items that fit without overlapping
+
+    Returns:
+        (offset_from_zone_x, spacing) - offset is from zone's left edge
+    """
+    if count <= 0:
+        return 0, 0
+
+    max_width = max_no_overlap * item_width
+
+    if count <= max_no_overlap:
+        # No overlap - center the items
+        total_width = count * item_width
+        offset = (zone_width - total_width) // 2
+        spacing = item_width
+    else:
+        # Overlap cards to fit in max_width
+        offset = (zone_width - max_width) // 2
+        spacing = (max_width - item_width) // (count - 1) if count > 1 else 0
+
+    return offset, spacing
+
+
+def get_rotated_surface(surface: pygame.Surface, width: int, height: int,
+                        sideways: bool = False, upsidedown: bool = False) -> pygame.Surface:
+    """
+    Scale and rotate a surface based on orientation flags.
+
+    Args:
+        surface: The source surface to transform
+        width: Target width (before rotation)
+        height: Target height (before rotation)
+        sideways: If True, rotate 90 degrees (or 270 if also upsidedown)
+        upsidedown: If True, rotate 180 degrees
+
+    Returns:
+        Transformed pygame.Surface
+    """
+    if sideways and upsidedown:
+        # Scale to rotated dimensions, then rotate 270 degrees
+        scaled = pygame.transform.scale(surface, (height, width))
+        return pygame.transform.rotate(scaled, 270)
+    elif sideways:
+        # Scale to rotated dimensions, then rotate 90 degrees
+        scaled = pygame.transform.scale(surface, (height, width))
+        return pygame.transform.rotate(scaled, 90)
+    elif upsidedown:
+        # Scale to original dimensions, then rotate 180 degrees
+        scaled = pygame.transform.scale(surface, (width, height))
+        return pygame.transform.rotate(scaled, 180)
+    else:
+        return pygame.transform.scale(surface, (width, height))
+
+
+# Highlight colors used throughout the UI
+HIGHLIGHT_COLORS = {
+    "selection": (255, 200, 0),      # Yellow - selected card
+    "bloom": (255, 100, 150),        # Pink - valid bloom targets
+    "cheer": (255, 180, 100),        # Orange - valid cheer targets
+    "support": (100, 255, 100),      # Green - valid support attachment targets
+    "move": (100, 180, 255),         # Blue - valid move destinations
+    "placement": (200, 200, 100),    # Light yellow - placement zones
+}
+
+
+def draw_card_highlight(screen: pygame.Surface, x: int, y: int,
+                        width: int, height: int, highlight_type: str,
+                        border_width: int = 3, padding: int = 2):
+    """
+    Draw a highlight rectangle around a card.
+
+    Args:
+        screen: Surface to draw on
+        x, y: Card position
+        width, height: Card dimensions
+        highlight_type: Type of highlight (see HIGHLIGHT_COLORS keys)
+        border_width: Width of the highlight border
+        padding: Padding around the card
+    """
+    color = HIGHLIGHT_COLORS.get(highlight_type, HIGHLIGHT_COLORS["selection"])
+    highlight_rect = pygame.Rect(x - padding, y - padding,
+                                  width + padding * 2, height + padding * 2)
+    pygame.draw.rect(screen, color, highlight_rect, border_width)

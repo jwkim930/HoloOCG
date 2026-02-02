@@ -61,6 +61,7 @@
     "sort_subtype": "種類",
     "draw_1": "1枚引く",
     "draw_n": "引く",
+    "draw_count": "枚数",
     "draw_confirm": "確認",
     "to_holo_power": "ホロパワーに足す",
     "place_face_up": "表向きに置く",
