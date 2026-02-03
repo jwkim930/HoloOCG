@@ -24,6 +24,7 @@ class MenuId(Enum):
     HOLO_POWER_MENU = auto()
     ARCHIVE_MENU = auto()
     ARCHIVE_SUBMENU = auto()
+    LIFE_MENU = auto()
 
 
 @dataclass

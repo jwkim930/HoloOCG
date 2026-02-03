@@ -664,8 +664,10 @@ class GameDisplay:
             screen.blit(text, text_rect)
             return
 
-        # For face-down piles E(except support_in_effect), show pile info
-        if self.selected_pile is not None and self.selected_pile != "support_in_effect":
+        # For face-down piles (except support_in_effect and archive), show pile info
+        if (self.selected_card is None
+            and self.selected_pile is not None
+            and self.selected_pile not in ["support_in_effect", "archive"]):
             self._draw_pile_info_panel(screen, panel_x)
             return
 
@@ -1273,6 +1275,24 @@ class GameDisplay:
                 self._menu_manager.open_archive_submenu("to_stage")
             return
 
+        # handle life menu clicks
+        if self._menu_manager.is_open(MenuId.LIFE_MENU):
+            result = self._menu_manager.handle_menu_click(MenuId.LIFE_MENU, (x, y))
+            if result == "view_top":
+                self._board_mode_handler.view_life_top()
+                self._menu_manager.close(MenuId.LIFE_MENU)
+            elif result == "to_holomem":
+                life_pile = self._menu_manager.get_context(MenuId.LIFE_MENU).cards
+                card = life_pile.pop()
+                self._board_mode_handler.enter_cheer_mode(card, life_pile)
+                self._menu_manager.close(MenuId.LIFE_MENU)
+            elif result == "to_deck":
+                self.engine.board.player_zone.send_life_to_deck()
+                self._menu_manager.close(MenuId.LIFE_MENU)
+            elif result == "outside":
+                self._menu_manager.close(MenuId.LIFE_MENU)
+            return
+
         # handle board interaction modes (cheer, support attach, move, bloom, placement)
         if self._board_mode_handler.handle_current_mode_click(x, y):
             return
@@ -1371,6 +1391,17 @@ class GameDisplay:
                             self.selected_card_hidden = False
                             self.selected_pile = "archive"
                             self.selected_pile_cards = pile
+                        return
+                    # handle life pile
+                    if click_result.pile_name == "life" and not click_result.is_opponent:
+                        pile = click_result.pile
+                        if pile:
+                            ax, ay, aw, ah = self.transform_zone_pos((self.ZONE_LIFE[1], self.ZONE_LIFE[0],
+                                                                      self.ZONE_LIFE[3], self.ZONE_LIFE[2]),
+                                                                     self.BOARD_HALF_HEIGHT, False)
+                            menu_x = ax + aw - 10
+                            menu_y = ay + 20
+                            self._menu_manager.open_life_menu((menu_x, menu_y), pile)
                         return
                     self.selected_pile = click_result.pile_name
                     self.selected_pile_cards = click_result.pile

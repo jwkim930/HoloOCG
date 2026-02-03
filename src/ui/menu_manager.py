@@ -55,6 +55,7 @@ class MenuManager:
         MenuId.SUPPORT_MENU, MenuId.SUPPORT_SUBMENU,
         MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
         MenuId.ARCHIVE_MENU, MenuId.ARCHIVE_SUBMENU,
+        MenuId.LIFE_MENU
     ]
 
     # Top-level menus (for is_any_menu_open)
@@ -94,6 +95,7 @@ class MenuManager:
                 MenuConfig(width=200), self._t,
                 display_func=lambda card: self._get_card_display_name(card)
             ),
+            MenuId.LIFE_MENU: ContextMenu(MenuConfig(), self._t)
         }
 
         # Support menu uses built-in submenu support for draw/click delegation
@@ -367,3 +369,12 @@ class MenuManager:
             menu.open_with_items(pos, cards, context=ContextData(
                 action=action, item_bg_color=bg_color, item_border_color=border_color
             ))
+
+    def open_life_menu(self, pos: tuple[int, int], life_pile: list[Card]):
+        """Open the life context menu."""
+        buttons = [
+            MenuButton("view_top", "view_top", (80, 100, 100), (110, 130, 130)),
+            MenuButton("to_holomem", "to_holomem", (80, 70, 90), (110, 100, 120)),
+            MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130))
+        ]
+        self._menus[MenuId.LIFE_MENU].open(pos, buttons, context=ContextData(cards=life_pile))

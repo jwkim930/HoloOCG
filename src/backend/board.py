@@ -290,6 +290,13 @@ class PlayerZone:
                 self.main_deck.append(card)
                 random.shuffle(self.main_deck)
 
+    def send_life_to_deck(self):
+        """Move a cheer from LIFE to cheer deck (mostly for reverting during setup)."""
+        if not self.life:
+            return
+        cheer = self.life.pop()
+        self.cheer_deck.append(cheer)
+
 
 @dataclass
 class Board:

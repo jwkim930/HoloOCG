@@ -350,6 +350,14 @@ class BoardModeHandler:
         self.display.selected_card = zone.cheer_deck[-1]
         self.display.selected_card_hidden = False
 
+    def view_life_top(self):
+        """View the top card of the LIFE pile in the info panel"""
+        zone = self.display.engine.board.player_zone
+        if not zone.life:
+            return
+        self.display.selected_card = zone.life[-1]
+        self.display.selected_card_hidden = False
+
     def place_card_on_zone(self, slot: str, zone: PlayerZone) -> bool:
         """Place a card from placement mode onto the board."""
         card = self._placement_card
