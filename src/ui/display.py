@@ -16,9 +16,9 @@ from src.ui.card_info_panel import CardInfoPanel
 from src.ui.deck_builder import DeckBuilder
 from src.ui.deck_selector import DeckSelector
 from src.ui.main_menu import MainMenu
-from src.ui.display_util import render_text_fit, find_consistent_font_size, render_text_wrapped
-from src.ui.context_menu import ContextMenu, MenuButton, MenuConfig, DynamicListMenu, ContextData
+from src.ui.display_util import render_text_fit, calc_centered_spacing,get_rotated_surface, draw_card_highlight
 from src.ui.board_modes import BoardModeHandler
+from src.ui.menu_manager import MenuManager
 
 
 class GameState(Enum):
@@ -145,60 +145,12 @@ class GameDisplay:
         # Card info panel (initialized after pygame.init in _load_assets)
         self._card_info_panel: Optional[CardInfoPanel] = None
 
-        # Deck action dropdown menu (using unified ContextMenu)
-        self._deck_dropdown = ContextMenu(MenuConfig(width=160), self._t)
-        # Deck dropdown input submenu for "Draw N"
-        self._deck_dropdown_input = ContextMenu(MenuConfig(), self._t)
-
-        # Hand card context menu (using unified ContextMenu)
-        self._hand_menu = ContextMenu(MenuConfig(width=160), self._t)
-
-        # Placement mode state
-        self._placement_mode: bool = False
-        self._placement_face_up: bool = True
-        self._placement_card: Optional[Card] = None
-
-        # Bloom mode state
-        self._bloom_mode: bool = False
-        self._bloom_card: Optional[Card] = None
-
-        # Board card context menu (using unified ContextMenu)
-        self._board_menu = ContextMenu(MenuConfig(), self._t)
-
-        # Stack submenu (using DynamicListMenu)
-        self._stack_menu = DynamicListMenu(
-            MenuConfig(width=180), self._t,
-            display_func=lambda card: self._get_card_display_name(card)
+        # Unified menu manager for all context menus
+        self._menu_manager = MenuManager(
+            self._t,
+            self._get_card_display_name,
+            self._get_support_card_name
         )
-
-        # Move mode state
-        self._move_mode: bool = False
-        self._move_source_slot: Optional[str] = None
-        self._move_source_zone: Optional[PlayerZone] = None
-        self._move_source_back_index: Optional[int] = None
-
-        # Cheer deck menu (using unified ContextMenu)
-        self._cheer_menu = ContextMenu(MenuConfig(), self._t)
-
-        # Cheer attachment mode state
-        self._cheer_mode: bool = False
-        self._cheer_card: Optional[Card] = None
-
-        # Support in effect menu (using unified ContextMenu)
-        self._support_menu = ContextMenu(MenuConfig(), self._t)
-        # Support submenu for card selection (using DynamicListMenu)
-        self._support_submenu = DynamicListMenu(
-            MenuConfig(width=200), self._t,
-            display_func=lambda card: self._get_support_card_name(card)
-        )
-        self._support_menu.set_submenu(self._support_submenu)
-
-        # Support attachment mode state
-        self._support_attach_mode: bool = False
-        self._support_attach_card: Optional[Card] = None
-
-        # Holo Power menu (using unified ContextMenu)
-        self._holo_power_menu = ContextMenu(MenuConfig(), self._t)
 
         # Board mode handler (consolidated mode handling)
         self._board_mode_handler = BoardModeHandler(self)
@@ -230,32 +182,32 @@ class GameDisplay:
     @property
     def cheer_mode(self) -> bool:
         """Whether cheer attachment mode is active."""
-        return self._cheer_mode
+        return self._board_mode_handler.cheer_mode
 
     @property
     def support_attach_mode(self) -> bool:
         """Whether support attachment mode is active."""
-        return self._support_attach_mode
+        return self._board_mode_handler.support_attach_mode
 
     @property
     def move_mode(self) -> bool:
         """Whether move mode is active."""
-        return self._move_mode
+        return self._board_mode_handler.move_mode
 
     @property
     def bloom_mode(self) -> bool:
         """Whether bloom mode is active."""
-        return self._bloom_mode
+        return self._board_mode_handler.bloom_mode
 
     @property
     def placement_mode(self) -> bool:
         """Whether placement mode is active."""
-        return self._placement_mode
+        return self._board_mode_handler.placement_mode
 
     @property
     def support_attach_card(self) -> Optional['Card']:
         """The card being attached in support attachment mode."""
-        return self._support_attach_card
+        return self._board_mode_handler.support_attach_card
 
     # ========== Card Display Helpers ==========
 
@@ -323,24 +275,8 @@ class GameDisplay:
                          sideways: bool = False, upsidedown: bool = False):
         """Draw a face-down card (card back image)."""
         back_img = self._cheer_back if is_cheer else self._card_back
-        if sideways and upsidedown:
-            # scale to rotated dimensions, then rotate 270 degrees
-            scaled = pygame.transform.scale(back_img, (height, width))
-            rotated = pygame.transform.rotate(scaled, 270)
-            screen.blit(rotated, (x, y))
-        elif sideways:
-            # scale to rotated dimensions, then rotate 90 degrees
-            scaled = pygame.transform.scale(back_img, (height, width))
-            rotated = pygame.transform.rotate(scaled, 90)
-            screen.blit(rotated, (x, y))
-        elif upsidedown:
-            # scale to original dimensions, then rotate 180 degrees
-            scaled = pygame.transform.scale(back_img, (width, height))
-            rotated = pygame.transform.rotate(scaled, 180)
-            screen.blit(rotated, (x, y))
-        else:
-            scaled = pygame.transform.scale(back_img, (width, height))
-            screen.blit(scaled, (x, y))
+        transformed = get_rotated_surface(back_img, width, height, sideways, upsidedown)
+        screen.blit(transformed, (x, y))
 
     def transform_zone_pos(self, zone_rect: tuple, y_base: int, flipped: bool) -> tuple:
         """Transform zone position for player or opponent half."""
@@ -442,22 +378,18 @@ class GameDisplay:
 
         # highlight selected card
         if card is self.selected_card:
-            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
-            pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
+            draw_card_highlight(screen, x, y, width, height, "selection")
         # highlight valid bloom targets in pink (only for player's cards)
-        elif self._bloom_mode and is_player and self.can_bloom_onto(slot):
-            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
-            pygame.draw.rect(screen, (255, 100, 150), highlight_rect, 3)
+        elif self.bloom_mode and is_player and self._board_mode_handler.can_bloom_onto(slot):
+            draw_card_highlight(screen, x, y, width, height, "bloom")
         # highlight valid cheer targets in orange (only for player's cards)
-        elif self._cheer_mode and is_player and slot is not None:
-            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
-            pygame.draw.rect(screen, (255, 180, 100), highlight_rect, 3)
+        elif self.cheer_mode and is_player and slot is not None:
+            draw_card_highlight(screen, x, y, width, height, "cheer")
         # highlight valid support attachment targets in green (only for player's cards)
-        elif self._support_attach_mode and is_player and slot is not None:
+        elif self.support_attach_mode and is_player and slot is not None:
             from src.backend.board import PlayerZone
-            if self._support_attach_card and PlayerZone.can_attach_support(slot, self._support_attach_card):
-                highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
-                pygame.draw.rect(screen, (100, 255, 100), highlight_rect, 3)
+            if self.support_attach_card and PlayerZone.can_attach_support(slot, self.support_attach_card):
+                draw_card_highlight(screen, x, y, width, height, "support")
 
         # draw resting indicator (dimmed overlay)
         if resting:
@@ -532,21 +464,12 @@ class GameDisplay:
 
         card_width, card_height = self.ZONE_CARD_SIZE
         num_cards = len(back_slots)
-        max_no_overlap = 3
 
-        # Use consistent max width (3 cards) for all cases
-        max_width = max_no_overlap * card_width
-        if num_cards <= max_no_overlap:
-            # no overlap needed - center the cards
-            total_width = num_cards * card_width
-            start_x = zone_x + (zone_width - total_width) // 2
-            spacing = card_width
-        else:
-            # overlap cards within max_width, centered in zone
-            start_x = zone_x + (zone_width - max_width) // 2
-            spacing = (max_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
-
+        # Calculate centered positions with overlap if needed
+        offset, spacing = calc_centered_spacing(zone_width, card_width, num_cards, max_no_overlap=3)
+        start_x = zone_x + offset
         card_y = zone_y + (zone_height - card_height) // 2
+
         for idx, slot in enumerate(back_slots):
             card_x = start_x + idx * spacing
             resting = slot.get("resting", False)
@@ -854,654 +777,153 @@ class GameDisplay:
             # show card back as placeholder
             self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
 
-    def _draw_cards_from_deck(self, count: int):
-        """Draw cards from player's main deck to hand."""
-        zone = self._deck_dropdown.context.zone
-        if zone is None:
-            return
-        player = self.engine.player
-        for _ in range(count):
-            if zone.main_deck:
-                card = zone.main_deck.pop(0)
-                player.hand.append(card)
-
-    def _move_deck_to_holo_power(self):
-        """Move top card from main deck to holo power."""
-        zone = self._deck_dropdown.context.zone
-        if zone is None:
-            return
-        if zone.main_deck:
-            card = zone.main_deck.pop(0)
-            zone.holo_power.append(card)
-
-    def _open_deck_dropdown(self, pos: tuple[int, int], zone: PlayerZone):
-        """Open the deck action dropdown at the given position."""
-        buttons = [
-            MenuButton("draw_1", "draw_1", (70, 70, 80), (100, 100, 110)),
-            MenuButton("draw_n", "draw_n", (70, 80, 70), (100, 110, 100)),
-            MenuButton("to_holo_power", "to_holo_power", (80, 70, 90), (110, 100, 120)),
-        ]
-        self._deck_dropdown.open(pos, buttons, context=ContextData(zone=zone))
-
-    def _close_deck_dropdown(self):
-        """Close the deck action dropdown."""
-        self._deck_dropdown.close()
-        self._deck_dropdown_input.close()
-
-    def _open_deck_draw_n_input(self):
-        """Open the Draw N input submenu."""
-        menu_rect = self._deck_dropdown.get_menu_rect()
-        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-        self._deck_dropdown_input.open_with_input(pos, "draw_count")
-
-    def _draw_deck_dropdown(self, screen: pygame.Surface):
-        """Draw the deck action dropdown menu."""
-        self._deck_dropdown.draw(screen)
-        self._deck_dropdown_input.draw(screen)
-
-    def _move_holo_power_to_archive(self, count: int):
-        """Move top card from holo Power pile to archive."""
-        if (not self.engine.board.player_zone
-                or not self.engine.board.player_zone.holo_power
-                or len(self.engine.board.player_zone.holo_power) < count):
-            return
-        zone = self.engine.board.player_zone
-        for _ in range(count):
-            card = zone.holo_power.pop(len(zone.holo_power) - 1)
-            self.engine.board.player_zone.archive.append(card)
-
-    def _open_holo_power_menu(self, pos: tuple[int, int]):
-        """Open the holo Power context menu at the given position."""
-        self._holo_power_menu.open_with_input(pos, "power_archive")
-
-    def _close_holo_power_menu(self):
-        """Close the holo Power context menu."""
-        self._holo_power_menu.close()
-
-    def _draw_holo_power_menu(self, screen: pygame.Surface):
-        """Draw the holo Power context menu."""
-        self._holo_power_menu.draw(screen)
-
-    def _open_hand_menu(self, pos: tuple[int, int], card: Card):
-        """Open the hand card context menu."""
-        level = card.data.get("level", "")
-        is_bloom_card = level in ("1st", "2nd")
-        is_placeable = card.card_type == "holomem" and level in ("debut", "spot")
-        is_support_card = card.card_type == "support"
-
-        buttons = [
-            MenuButton("bloom", "bloom", (180, 100, 140), (200, 130, 170), visible=is_bloom_card),
-            MenuButton("place_face_up", "place_face_up", (70, 80, 70), (100, 110, 100), visible=is_placeable),
-            MenuButton("place_face_down", "place_face_down", (70, 70, 80), (100, 100, 110), visible=is_placeable),
-            MenuButton("play_support", "play_support", (100, 130, 80), (130, 160, 110), visible=is_support_card),
-            MenuButton("to_deck", "to_deck", (80, 80, 100), (110, 110, 130)),
-            MenuButton("all_to_deck", "all_to_deck", (100, 80, 80), (130, 110, 110)),
-            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
-        ]
-        self._hand_menu.open(pos, buttons, context=ContextData(card=card))
-
-    def _close_hand_menu(self):
-        """Close the hand card context menu."""
-        self._hand_menu.close()
-
     def enter_placement_mode(self, face_up: bool):
         """Enter placement mode with the selected card."""
-        self._placement_mode = True
-        self._placement_face_up = face_up
-        self._placement_card = self._hand_menu.context.card
-        self._close_hand_menu()
-
-    def exit_placement_mode(self):
-        """Exit placement mode."""
-        self._placement_mode = False
-        self._placement_card = None
+        card = self._menu_manager.hand_menu_card
+        self._board_mode_handler.enter_placement_mode(face_up, card)
+        self._menu_manager.close_hand_menu()
 
     def enter_bloom_mode(self):
         """Enter bloom mode with the selected card."""
-        self._bloom_mode = True
-        self._bloom_card = self._hand_menu.context.card
-        self._close_hand_menu()
-
-    def exit_bloom_mode(self):
-        """Exit bloom mode."""
-        self._bloom_mode = False
-        self._bloom_card = None
+        card = self._menu_manager.hand_menu_card
+        self._board_mode_handler.enter_bloom_mode(card)
+        self._menu_manager.close_hand_menu()
 
     def _send_hand_card_to_deck(self):
         """Send the selected hand card to the main deck and shuffle."""
-        card = self._hand_menu.context.card
+        card = self._menu_manager.hand_menu_card
         if card is None:
             return
-        hand = self.engine.player.hand
-        if card in hand:
-            hand.remove(card)
-            zone = self.engine.board.player_zone
-            zone.main_deck.append(card)
-            random.shuffle(zone.main_deck)
+        self.engine.send_hand_to_deck(card)
         self.selected_card = None
-        self._close_hand_menu()
+        self._menu_manager.close_hand_menu()
 
     def _send_all_hand_to_deck(self):
         """Send all hand cards to the main deck and shuffle."""
-        hand = self.engine.player.hand
-        zone = self.engine.board.player_zone
-        zone.main_deck.extend(hand)
-        hand.clear()
-        random.shuffle(zone.main_deck)
+        self.engine.send_hand_to_deck(None)
         self.selected_card = None
-        self._close_hand_menu()
+        self._menu_manager.close_hand_menu()
 
     def _send_hand_card_to_archive(self):
         """Send the selected hand card to the archive."""
-        card = self._hand_menu.context.card
+        card = self._menu_manager.hand_menu_card
         if card is None:
             return
-        hand = self.engine.player.hand
-        if card in hand:
-            hand.remove(card)
-            zone = self.engine.board.player_zone
-            zone.archive.append(card)
+        self.engine.send_hand_to_archive(card)
         self.selected_card = None
-        self._close_hand_menu()
+        self._menu_manager.close_hand_menu()
 
     def _play_support_card(self):
         """Play the selected support card to the support in effect pile."""
-        card = self._hand_menu.context.card
+        card = self._menu_manager.hand_menu_card
         if card is None:
             return
-        if card.card_type != "support":
-            return
-        hand = self.engine.player.hand
-        if card in hand:
-            hand.remove(card)
-            zone = self.engine.board.player_zone
-            zone.support_in_effect.append(card)
+        self.engine.play_support_from_hand(card)
         self.selected_card = None
-        self._close_hand_menu()
+        self._menu_manager.close_hand_menu()
 
     def _archive_support_card(self, card: Card):
         """Move a support card from the support in effect pile to the archive."""
-        zone = self.engine.board.player_zone
-        if card in zone.support_in_effect:
-            zone.support_in_effect.remove(card)
-            zone.archive.append(card)
+        self.engine.board.player_zone.archive_support_in_effect(card)
         self.selected_card = None
         self.selected_pile = None
         self.selected_pile_cards = None
 
-    def attach_support_to_slot(self, slot: HolomemSlot) -> bool:
-        """Attach the support card to a holomem slot."""
-        if self._support_attach_card is None or slot is None:
-            return False
-
-        from src.backend.board import PlayerZone
-        if not PlayerZone.can_attach_support(slot, self._support_attach_card):
-            # Can't attach (already has tool/mascot of this type)
-            return False
-
-        # Remove from support_in_effect pile and attach to holomem
-        zone = self.engine.board.player_zone
-        card = self._support_attach_card
-        if card in zone.support_in_effect:
-            zone.support_in_effect.remove(card)
-            PlayerZone.attach_support(slot, card)
-            self.exit_support_attach_mode()
-            self.selected_card = None
-            self.selected_pile = None
-            self.selected_pile_cards = None
-            return True
-        return False
-
-    def can_bloom_onto(self, slot: HolomemSlot) -> bool:
-        """Check if the bloom card can bloom onto the given slot."""
-        if self._bloom_card is None or slot is None:
-            return False
-
-        # Must be face-up to bloom onto
-        if not slot.get("face_up", True):
-            return False
-
-        target_card = slot.get("card")
-        if target_card is None:
-            return False
-
-        bloom_level = self._bloom_card.data.get("level", "")
-        target_level = target_card.data.get("level", "")
-
-        # 1st can bloom onto debut or 1st
-        if bloom_level == "1st":
-            return target_level in ("debut", "1st")
-        # 2nd can bloom onto 1st or 2nd
-        elif bloom_level == "2nd":
-            return target_level in ("1st", "2nd")
-
-        return False
-
-    def perform_bloom(self, slot: HolomemSlot, zone: PlayerZone) -> bool:
-        """Perform bloom on the given slot. Returns True if successful."""
-        if self._bloom_card is None:
-            return False
-
-        if not self.can_bloom_onto(slot):
-            return False
-
-        # Stack the old card under the new one
-        old_card = slot["card"]
-        stacked = slot.get("stacked_cards", [])
-        stacked.append(old_card)
-
-        # Replace with new card, inheriting cheers and stacked cards
-        slot["card"] = self._bloom_card
-        slot["stacked_cards"] = stacked
-        slot["face_up"] = True  # Bloomed card is always face-up
-        # Cheers are already in slot["attached_cheers"], they stay
-
-        # Remove bloom card from hand
-        self.engine.player.hand.remove(self._bloom_card)
-        self.exit_bloom_mode()
-        self.selected_card = None
-        return True
-
-    def _get_slot_data(self, slot: str, zone: PlayerZone, back_index: Optional[int] = None) -> HolomemSlot | None:
-        """Get slot data for the given slot name."""
-        if slot == "center":
-            return zone.center
-        elif slot == "collab":
-            return zone.collab
-        elif slot == "back" and back_index is not None:
-            if back_index < len(zone.back):
-                return zone.back[back_index]
-            return None
-        return None
-
-    def _set_slot_data(self, slot: str, zone: PlayerZone, data: Optional[HolomemSlot], back_index: Optional[int] = None):
-        """Set slot data for the given slot name."""
-        if slot == "back":
-            # it's BackHolomemSlot
-            if data is None and back_index is not None:
-                # Remove from back at index
-                if back_index < len(zone.back):
-                    zone.pop_from_back(back_index)
-            elif data is not None:
-                # Append to back
-                zone.add_to_back(data)
-        else:
-            # it's HolomemSlot
-            if slot == "center":
-                zone.center = data
-            elif slot == "collab":
-                zone.collab = data
-
     def _open_board_menu(self, pos: tuple[int, int], slot: str, zone: PlayerZone,
                           back_index: Optional[int] = None):
         """Open the board card context menu."""
-        # Check if there are stacked cards or attached supports
-        slot_data = self._get_slot_data(slot, zone, back_index=back_index)
+        slot_data = self._board_mode_handler._get_slot_data(slot, zone, back_index=back_index)
         has_stack = False
         if slot_data:
             has_stack = len(slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])) > 0
-
-        buttons = [
-            MenuButton("move", "move", (70, 100, 130), (100, 130, 160)),
-            MenuButton("flip", "flip", (100, 100, 70), (130, 130, 100)),
-            MenuButton("view_stack", "view_stack", (100, 80, 120), (130, 110, 150), visible=has_stack),
-            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
-            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
-        ]
-        self._board_menu.open(pos, buttons, context=ContextData(slot_name=slot, zone=zone, back_index=back_index))
-
-    def _close_board_menu(self):
-        """Close the board card context menu."""
-        self._board_menu.close()
-        self._close_stack_menu()
+        self._menu_manager.open_board_menu(pos, slot, zone, back_index, has_stack)
 
     def _open_stack_menu(self):
         """Open the stack submenu showing stacked cards."""
-        slot = self._board_menu.context.slot_name
-        zone = self._board_menu.context.zone
-        back_index = self._board_menu.context.back_index
-        if not slot or not zone:
+        context = self._menu_manager.board_menu_context
+        if not context or not context.slot_name or not context.zone:
             return
-        slot_data = self._get_slot_data(slot, zone, back_index=back_index)
+        slot_data = self._board_mode_handler._get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return
         stacked = slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])
-        if not stacked:
-            return
-        # Position to the right of the board menu
-        menu_rect = self._board_menu.get_menu_rect()
-        if menu_rect:
-            pos = (menu_rect.right + 5, menu_rect.top)
-        else:
-            pos = (0, 0)
-        self._stack_menu.open_with_items(pos, stacked)
-
-    def _close_stack_menu(self):
-        """Close the stack submenu."""
-        self._stack_menu.close()
-
-    def _open_support_menu(self, pos: tuple[int, int], cards: list, is_opponent: bool = False):
-        """Open the support in effect menu with View Info and Archive options."""
-        # Check if there are attachable cards (tool, mascot, fan)
-        has_attachable = any(
-            card.data.get("subtype", "") in ("tool", "mascot", "fan")
-            for card in cards
-        )
-
-        # Build buttons dynamically
-        buttons = [
-            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
-        ]
-        if not is_opponent:
-            if has_attachable:
-                buttons.append(MenuButton("attach_support", "attach_support", (80, 100, 80), (110, 130, 110)))
-            buttons.append(MenuButton("to_archive", "to_archive", (100, 80, 80), (130, 110, 110)))
-
-        self._support_menu.open(pos, buttons, context=ContextData(cards=list(cards), is_opponent=is_opponent))
-
-    def _close_support_menu(self):
-        """Close the support in effect menu and submenu."""
-        self._support_menu.close()
-        self._support_submenu.close()
-
-    def _open_support_submenu(self, action: str):
-        """Open the support submenu for card selection."""
-        cards = self._support_menu.context.cards
-        if action == "attach":
-            # Only show attachable cards (tool, mascot, fan)
-            cards = [c for c in cards if c.data.get("subtype", "") in ("tool", "mascot", "fan")]
-
-        # Set item colors based on action
-        if action == "archive":
-            bg_color = (90, 70, 70)
-            border_color = (120, 100, 100)
-        elif action == "attach":
-            bg_color = (70, 90, 70)
-            border_color = (100, 120, 100)
-        else:  # view
-            bg_color = (70, 90, 90)
-            border_color = (100, 120, 120)
-
-        # Position submenu to the right of main menu
-        menu_rect = self._support_menu.get_menu_rect()
-        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-
-        self._support_submenu.open_with_items(pos, cards, context=ContextData(
-            action=action, item_bg_color=bg_color, item_border_color=border_color
-        ))
-
-    def _close_support_submenu(self):
-        """Close only the support submenu, keeping main menu open."""
-        self._support_submenu.close()
-
-    def _enter_support_attach_mode(self, card: Card):
-        """Enter support attachment mode with the selected card."""
-        self._support_attach_mode = True
-        self._support_attach_card = card
-        self._close_support_menu()
-
-    def exit_support_attach_mode(self):
-        """Exit support attachment mode."""
-        self._support_attach_mode = False
-        self._support_attach_card = None
+        if stacked:
+            self._menu_manager.open_stack_menu(stacked)
 
     def enter_move_mode(self):
         """Enter move mode with the selected slot."""
-        self._move_mode = True
-        self._move_source_slot = self._board_menu.context.slot_name
-        self._move_source_zone = self._board_menu.context.zone
-        self._move_source_back_index = self._board_menu.context.back_index
-        self._close_board_menu()
-
-    def exit_move_mode(self):
-        """Exit move mode."""
-        self._move_mode = False
-        self._move_source_slot = None
-        self._move_source_zone = None
-        self._move_source_back_index = None
-
-    def open_cheer_menu(self, pos: tuple[int, int]):
-        """Open the cheer deck context menu."""
-        buttons = [
-            MenuButton("view_top", "view_top", (80, 100, 100), (110, 130, 130)),
-            MenuButton("to_holomem", "to_holomem", (100, 80, 120), (130, 110, 150)),
-            MenuButton("to_life", "to_life", (120, 100, 80), (150, 130, 110)),
-        ]
-        self._cheer_menu.open(pos, buttons)
-
-    def close_cheer_menu(self):
-        """Close the cheer deck context menu."""
-        self._cheer_menu.close()
+        context = self._menu_manager.board_menu_context
+        if context:
+            self._board_mode_handler.enter_move_mode(context.slot_name, context.zone, context.back_index)
+        self._menu_manager.close_board_menu()
 
     def enter_cheer_mode(self):
         """Enter cheer attachment mode."""
-        zone = self.engine.board.player_zone
-        if not zone.cheer_deck:
-            return
-        self._cheer_card = zone.cheer_deck.pop()
-        self._cheer_mode = True
-        self.close_cheer_menu()
-
-    def exit_cheer_mode(self):
-        """Exit cheer attachment mode."""
-        # Return cheer card to deck if cancelled
-        if self._cheer_card:
-            self.engine.board.player_zone.cheer_deck.append(self._cheer_card)
-        self._cheer_mode = False
-        self._cheer_card = None
-
-    def attach_cheer_to_slot(self, slot_data: HolomemSlot) -> bool:
-        """Attach the cheer card to a holomem slot."""
-        if not self._cheer_card or not slot_data:
-            return False
-        if "attached_cheers" not in slot_data:
-            slot_data["attached_cheers"] = []
-        slot_data["attached_cheers"].append(self._cheer_card)
-        self._cheer_card = None
-        self._cheer_mode = False
-        return True
-
-    def add_cheer_to_life(self):
-        """Add the top cheer card to the life pile."""
-        zone = self.engine.board.player_zone
-        if not zone.cheer_deck:
-            return
-        cheer = zone.cheer_deck.pop()
-        zone.life.append(cheer)
-        self.close_cheer_menu()
-
-    def view_cheer_top(self):
-        """View the top card of the cheer deck in the info panel."""
-        zone = self.engine.board.player_zone
-        if not zone.cheer_deck:
-            return
-        self.selected_card = zone.cheer_deck[-1]
-        self.selected_card_hidden = False
-        self.close_cheer_menu()
-
-    def perform_move(self, dest_slot: str) -> bool:
-        """Move card from source slot to destination. Returns True if successful."""
-        if not self._move_source_slot or not self._move_source_zone:
-            return False
-
-        source_data = self._get_slot_data(self._move_source_slot, self._move_source_zone,
-                                           back_index=self._move_source_back_index)
-        if not source_data:
-            return False
-
-        # Check destination is empty (unless moving to back, which just appends)
-        if dest_slot != "back":
-            dest_data = self._get_slot_data(dest_slot, self._move_source_zone)
-            if dest_data is not None:
-                return False
-
-        # Remove from source
-        self._set_slot_data(self._move_source_slot, self._move_source_zone, None,
-                            back_index=self._move_source_back_index)
-
-        # Add to destination
-        self._set_slot_data(dest_slot, self._move_source_zone, source_data)
-
-        self.exit_move_mode()
-        self.selected_card = None
-        return True
+        self._board_mode_handler.enter_cheer_mode()
+        self._menu_manager.close_cheer_menu()
 
     def _move_to_archive(self) -> bool:
         """Move card from source slot to archive."""
-        slot = self._board_menu.context.slot_name
-        zone = self._board_menu.context.zone
-        back_index = self._board_menu.context.back_index
-        if not slot or not zone:
+        context = self._menu_manager.board_menu_context
+        if not context or not context.slot_name or not context.zone:
             return False
-
-        source_data = self._get_slot_data(slot, zone, back_index=back_index)
-        if not source_data:
+        slot_data = self._board_mode_handler._get_slot_data(
+            context.slot_name, context.zone, back_index=context.back_index)
+        if not slot_data:
             return False
-
-        card = source_data["card"]
-
-        # Archive stacked cards first
-        for stacked_card in source_data.get("stacked_cards", []):
-            zone.archive.append(stacked_card)
-
-        # Archive attached cheers
-        for cheer in source_data.get("attached_cheers", []):
-            zone.archive.append(cheer)
-
-        # Archive main card
-        zone.archive.append(card)
-
-        self._set_slot_data(slot, zone, None, back_index=back_index)
-        self._close_board_menu()
+        context.zone.archive_slot(slot_data)
+        self._board_mode_handler._set_slot_data(
+            context.slot_name, context.zone, None, back_index=context.back_index)
+        self._menu_manager.close_board_menu()
         self.selected_card = None
         return True
 
     def _move_to_hand(self) -> bool:
         """Move card from source slot to hand."""
-        slot = self._board_menu.context.slot_name
-        zone = self._board_menu.context.zone
-        back_index = self._board_menu.context.back_index
-        if not slot or not zone:
+        context = self._menu_manager.board_menu_context
+        if not context or not context.slot_name or not context.zone:
             return False
-
-        source_data = self._get_slot_data(slot, zone, back_index=back_index)
-        if not source_data:
+        slot_data = self._board_mode_handler._get_slot_data(
+            context.slot_name, context.zone, back_index=context.back_index)
+        if not slot_data:
             return False
-
-        card = source_data["card"]
-
-        # Stacked cards go to archive
-        for stacked_card in source_data.get("stacked_cards", []):
-            zone.archive.append(stacked_card)
-
-        # Attached cheers go to archive
-        for cheer in source_data.get("attached_cheers", []):
-            zone.archive.append(cheer)
-
-        # Attached supports go to archive
-        for support in source_data.get("attached_supports", []):
-            zone.archive.append(support)
-
-        # Main card goes to hand
-        self.engine.player.hand.append(card)
-
-        self._set_slot_data(slot, zone, None, back_index=back_index)
-        self._close_board_menu()
+        self.engine.move_slot_to_hand(slot_data)
+        self._board_mode_handler._set_slot_data(
+            context.slot_name, context.zone, None, back_index=context.back_index)
+        self._menu_manager.close_board_menu()
         self.selected_card = None
         return True
 
     def _flip_board_card(self):
         """Flip the face up/down state of a card on the board."""
-        slot = self._board_menu.context.slot_name
-        zone = self._board_menu.context.zone
-        back_index = self._board_menu.context.back_index
-        if not slot or not zone:
+        context = self._menu_manager.board_menu_context
+        if not context or not context.slot_name or not context.zone:
             return
-        source_data = self._get_slot_data(slot, zone, back_index=back_index)
+        source_data = self._board_mode_handler._get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
         if not source_data:
             return
         source_data["face_up"] = not source_data.get("face_up", True)
-        self._close_board_menu()
-
-    def place_card_on_zone(self, slot: str, zone: PlayerZone) -> bool:
-        """Place the placement card on the specified zone.
-
-        Returns True if placement was successful.
-        """
-        if self._placement_card is None:
-            return False
-
-        card = self._placement_card
-
-        # Check if card is holomem
-        if card.card_type != "holomem":
-            return False
-
-        # Only debut and spot can be placed directly from hand
-        level = card.data.get("level", "")
-        if level not in ("debut", "spot"):
-            return False
-
-        # Create slot data (BackHolomemSlot has all fields, so use it for all)
-        slot_data = BackHolomemSlot(card=card, attached_cheers=[], attached_supports=[],
-                                    face_up=self._placement_face_up, stacked_cards=[], resting=False)
-
-        if slot == "center":
-            if zone.center is not None:
-                return False  # Center already occupied
-            zone.center = slot_data
-        elif slot == "back":
-            # Append to back row
-            zone.add_to_back(slot_data)
-        else:
-            return False  # Invalid slot
-
-        # Remove card from hand
-        self.engine.player.hand.remove(card)
-        self.exit_placement_mode()
-        self.selected_card = None
-        return True
-
-    def _draw_hand_menu(self, screen: pygame.Surface):
-        """Draw the hand card context menu."""
-        self._hand_menu.draw(screen)
-
-    def _draw_board_menu(self, screen: pygame.Surface):
-        """Draw the board card context menu."""
-        self._board_menu.draw(screen)
-
-    def _draw_stack_menu(self, screen: pygame.Surface):
-        """Draw the stack submenu showing stacked cards."""
-        self._stack_menu.draw(screen)
-
-    def _draw_support_menu(self, screen: pygame.Surface):
-        """Draw the support in effect menu."""
-        self._support_menu.draw(screen)
-        self._support_submenu.draw(screen)
-
-    def _draw_cheer_menu(self, screen: pygame.Surface):
-        """Draw the cheer deck context menu."""
-        self._cheer_menu.draw(screen)
+        self._menu_manager.close_board_menu()
 
     def _draw_placement_prompt(self, screen: pygame.Surface):
         """Draw the placement, bloom, or move mode prompt."""
-        if self._placement_mode:
+        if self.placement_mode:
             prompt_text = self._t("place_prompt")
             bg_color = (40, 40, 50)
             border_color = (80, 80, 100)
-        elif self._bloom_mode:
+        elif self.bloom_mode:
             prompt_text = self._t("bloom_prompt")
             bg_color = (80, 40, 60)
             border_color = (150, 80, 120)
-        elif self._move_mode:
+        elif self.move_mode:
             prompt_text = self._t("move_prompt")
             bg_color = (40, 60, 80)
             border_color = (80, 100, 130)
-        elif self._cheer_mode:
+        elif self.cheer_mode:
             prompt_text = self._t("cheer_prompt")
             bg_color = (80, 60, 40)
             border_color = (130, 100, 80)
-        elif self._support_attach_mode:
+        elif self.support_attach_mode:
             prompt_text = self._t("attach_prompt")
             bg_color = (40, 80, 40)
             border_color = (80, 130, 80)
@@ -1645,57 +1067,40 @@ class GameDisplay:
             return
 
         # handle deck dropdown clicks
-        if self._deck_dropdown.is_open():
-            # Check input submenu first (it's on top)
-            if self._deck_dropdown_input.is_open():
-                result = self._deck_dropdown_input.handle_click((x, y))
-                if result == "input_activate":
-                    return
-                elif result == "input_confirm":
-                    text = self._deck_dropdown_input.input_text
-                    if text.isdigit():
-                        count = int(text)
-                        if count > 0:
-                            self._draw_cards_from_deck(count)
-                    self._close_deck_dropdown()
-                    return
-                elif result == "outside":
-                    self._deck_dropdown_input.close()
-                    return
-
-            # Check main menu buttons
-            result = self._deck_dropdown.handle_click((x, y))
-            if result == "draw_1":
-                self._draw_cards_from_deck(1)
-                self._close_deck_dropdown()
-            elif result == "draw_n":
-                self._open_deck_draw_n_input()
-            elif result == "to_holo_power":
-                self._move_deck_to_holo_power()
-                self._close_deck_dropdown()
-            elif result == "outside":
-                self._close_deck_dropdown()
-            return
-
-        # handle holo Power menu clicks
-        if self._holo_power_menu.is_open():
-            result = self._holo_power_menu.handle_click((x, y))
-            if result == "input_activate":
-                return
-            elif result == "input_confirm":
-                text = self._holo_power_menu.input_text
+        if self._menu_manager.is_deck_dropdown_open():
+            result = self._menu_manager.handle_deck_dropdown_click((x, y))
+            if result == "deck_draw_n_confirm":
+                text = self._menu_manager.deck_dropdown_input_text
                 if text.isdigit():
                     count = int(text)
                     if count > 0:
-                        self._move_holo_power_to_archive(count)
-                self._close_holo_power_menu()
-                return
-            elif result == "outside":
-                self._close_holo_power_menu()
+                        self.engine.draw_cards(count)
+                self._menu_manager.close_deck_dropdown()
+            elif result == "draw_1":
+                self.engine.draw_cards(1)
+                self._menu_manager.close_deck_dropdown()
+            elif result == "draw_n":
+                self._menu_manager.open_deck_draw_n_input()
+            elif result == "to_holo_power":
+                self.engine.board.player_zone.move_deck_to_holo_power()
+                self._menu_manager.close_deck_dropdown()
             return
+
+        # handle holo Power menu clicks
+        if self._menu_manager.is_holo_power_menu_open():
+            result = self._menu_manager.handle_holo_power_click((x, y))
+            if result == "holo_power_archive_confirm":
+                text = self._menu_manager.holo_power_input_text
+                if text.isdigit():
+                    count = int(text)
+                    if count > 0:
+                        self.engine.board.player_zone.move_holo_power_to_archive(count)
+                self._menu_manager.close_holo_power_menu()
+            return
+
         # handle hand menu clicks
-        if self._hand_menu.is_open():
-            result = self._hand_menu.handle_click((x, y))
+        if self._menu_manager.is_hand_menu_open():
+            result = self._menu_manager.handle_hand_menu_click((x, y))
             if result == "place_face_up":
                 self.enter_placement_mode(face_up=True)
             elif result == "place_face_down":
@@ -1710,64 +1115,56 @@ class GameDisplay:
                 self._send_hand_card_to_archive()
             elif result == "play_support":
                 self._play_support_card()
-            elif result == "outside":
-                self._close_hand_menu()
             return
 
         # handle stack menu clicks (check before board menu since it's on top)
-        if self._stack_menu.is_open():
-            result = self._stack_menu.handle_click((x, y))
+        if self._menu_manager.is_stack_menu_open():
+            result = self._menu_manager.handle_stack_menu_click((x, y))
             if result and result.startswith("item:"):
-                card = self._stack_menu.get_clicked_item(result)
+                card = self._menu_manager.get_stack_clicked_item(result)
                 if card:
                     self.selected_card = card
                     self.selected_card_hidden = False
-                    self._close_stack_menu()
-            elif result == "outside":
-                # Click elsewhere closes stack menu but keeps board menu open
-                self._close_stack_menu()
+                    self._menu_manager.close_stack_menu()
             return
 
         # handle support menu clicks
-        if self._support_menu.is_open():
+        if self._menu_manager.is_support_menu_open():
             # Check submenu first (it's on top)
-            if self._support_submenu.is_open():
-                result = self._support_submenu.handle_click((x, y))
+            if self._menu_manager.is_support_submenu_open():
+                result = self._menu_manager.handle_support_submenu_click((x, y))
                 if result and result.startswith("item:"):
-                    card = self._support_submenu.get_clicked_item(result)
+                    card = self._menu_manager.get_support_submenu_clicked_item(result)
                     if card:
-                        action = self._support_submenu.context.action or "view"
+                        action = self._menu_manager.support_submenu_action or "view"
                         if action == "view":
                             self.selected_card = card
                             self.selected_card_hidden = False
                             self.selected_pile = None
                             self.selected_pile_cards = None
-                            self._close_support_menu()
+                            self._menu_manager.close_support_menu()
                         elif action == "archive":
                             self._archive_support_card(card)
-                            self._close_support_menu()
+                            self._menu_manager.close_support_menu()
                         elif action == "attach":
-                            self._enter_support_attach_mode(card)
+                            self._board_mode_handler.enter_support_attach_mode(card)
+                            self._menu_manager.close_support_menu()
                     return
-                elif result == "outside":
-                    self._close_support_submenu()
-                    return
+                return
 
             # Check main menu buttons
-            result = self._support_menu.handle_click((x, y))
+            result = self._menu_manager.handle_support_menu_click((x, y))
             if result == "view_info":
-                self._open_support_submenu("view")
+                self._menu_manager.open_support_submenu("view")
             elif result == "attach_support":
-                self._open_support_submenu("attach")
+                self._menu_manager.open_support_submenu("attach")
             elif result == "to_archive":
-                self._open_support_submenu("archive")
-            elif result == "outside":
-                self._close_support_menu()
+                self._menu_manager.open_support_submenu("archive")
             return
 
         # handle board menu clicks
-        if self._board_menu.is_open():
-            result = self._board_menu.handle_click((x, y))
+        if self._menu_manager.is_board_menu_open():
+            result = self._menu_manager.handle_board_menu_click((x, y))
             if result == "move":
                 self.enter_move_mode()
             elif result == "flip":
@@ -1778,21 +1175,19 @@ class GameDisplay:
                 self._move_to_archive()
             elif result == "to_hand":
                 self._move_to_hand()
-            elif result == "outside":
-                self._close_board_menu()
             return
 
         # handle cheer menu clicks
-        if self._cheer_menu.is_open():
-            result = self._cheer_menu.handle_click((x, y))
+        if self._menu_manager.is_cheer_menu_open():
+            result = self._menu_manager.handle_cheer_menu_click((x, y))
             if result == "to_holomem":
                 self.enter_cheer_mode()
             elif result == "to_life":
-                self.add_cheer_to_life()
+                self._board_mode_handler.add_cheer_to_life()
+                self._menu_manager.close_cheer_menu()
             elif result == "view_top":
-                self.view_cheer_top()
-            elif result == "outside":
-                self.close_cheer_menu()
+                self._board_mode_handler.view_cheer_top()
+                self._menu_manager.close_cheer_menu()
             return
 
         # handle board interaction modes (cheer, support attach, move, bloom, placement)
@@ -1835,11 +1230,11 @@ class GameDisplay:
                             self.ZONE_DECK, self.BOARD_HALF_HEIGHT, False)
                         dropdown_x = deck_x + deck_w // 2 - 80  # center dropdown
                         dropdown_y = deck_y + deck_h + 5
-                        self._open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
+                        self._menu_manager.open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
                         return
                     # open context menu for player's holo Power
                     if click_result.pile_name == "holo_power" and not click_result.is_opponent:
-                        self._open_holo_power_menu((x + 10, y + 10))
+                        self._menu_manager.open_holo_power_menu((x + 10, y + 10))
                         return
                     # open menu for player's cheer deck (to the right of the pile)
                     if click_result.pile_name == "cheer_deck" and not click_result.is_opponent:
@@ -1847,7 +1242,7 @@ class GameDisplay:
                             self.ZONE_CHEER_DECK, self.BOARD_HALF_HEIGHT, False)
                         menu_x = cheer_x + cheer_w + 5
                         menu_y = cheer_y + cheer_h // 2 - 40
-                        self.open_cheer_menu((menu_x, menu_y))
+                        self._menu_manager.open_cheer_menu((menu_x, menu_y))
                         return
                     # handle support in effect pile
                     if click_result.pile_name == "support_in_effect":
@@ -1862,7 +1257,7 @@ class GameDisplay:
                                     self.ZONE_SUPPORT_EFFECT, y_base, is_opp)
                                 menu_x = sx + sw + 5
                                 menu_y = sy
-                                self._open_support_menu((menu_x, menu_y), pile, is_opp)
+                                self._menu_manager.open_support_menu((menu_x, menu_y), pile, is_opp)
                                 return
                             # First click - show top card
                             self.selected_card = pile[-1]
@@ -1918,7 +1313,7 @@ class GameDisplay:
                     menu_height = 36 * num_options + 5 * (num_options + 1)
                     menu_x = card_x
                     menu_y = card_y - menu_height - 5
-                    self._open_hand_menu((menu_x, menu_y), clicked_card)
+                    self._menu_manager.open_hand_menu((menu_x, menu_y), clicked_card)
                     return
                 self.selected_card = clicked_card
                 self.selected_card_hidden = False
@@ -2036,43 +1431,43 @@ class GameDisplay:
                             self._deck_selector.handle_event(event)
                 elif event.type == pygame.KEYDOWN:
                     if self._state == GameState.GAME:
-                        if self._deck_dropdown_input.is_open() and self._deck_dropdown_input.input_active:
+                        if self._menu_manager.is_deck_dropdown_input_open() and self._menu_manager.is_deck_dropdown_input_active():
                             if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
-                                text = self._deck_dropdown_input.input_text
+                                text = self._menu_manager.deck_dropdown_input_text
                                 if text.isdigit():
                                     count = int(text)
                                     if count > 0:
-                                        self._draw_cards_from_deck(count)
-                                self._close_deck_dropdown()
+                                        self.engine.draw_cards(count)
+                                self._menu_manager.close_deck_dropdown()
                             elif event.key == pygame.K_ESCAPE:
-                                self._close_deck_dropdown()
+                                self._menu_manager.close_deck_dropdown()
                             elif event.key == pygame.K_BACKSPACE:
-                                self._deck_dropdown_input.backspace_input()
-                        if self._holo_power_menu.is_open() and self._holo_power_menu.input_active:
+                                self._menu_manager.handle_backspace()
+                        if self._menu_manager.is_holo_power_menu_open() and self._menu_manager.is_holo_power_input_active():
                             if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
-                                text = self._holo_power_menu.input_text
+                                text = self._menu_manager.holo_power_input_text
                                 if text.isdigit():
                                     count = int(text)
                                     if count > 0:
-                                        self._move_holo_power_to_archive(count)
-                                self._close_holo_power_menu()
+                                        self.engine.board.player_zone.move_holo_power_to_archive(count)
+                                self._menu_manager.close_holo_power_menu()
                             elif event.key == pygame.K_ESCAPE:
-                                self._close_holo_power_menu()
+                                self._menu_manager.close_holo_power_menu()
                             elif event.key == pygame.K_BACKSPACE:
-                                self._holo_power_menu.backspace_input()
+                                self._menu_manager.handle_backspace()
                     elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
                 elif event.type == pygame.TEXTINPUT:
                     if self._state == GameState.GAME:
-                        if self._deck_dropdown_input.is_open() and self._deck_dropdown_input.input_active:
+                        if self._menu_manager.is_deck_dropdown_input_open() and self._menu_manager.is_deck_dropdown_input_active():
                             # only accept digits
                             if event.text.isdigit():
-                                self._deck_dropdown_input.append_input_char(event.text)
-                        if self._holo_power_menu.is_open() and self._holo_power_menu.input_active:
+                                self._menu_manager.handle_text_input(event.text)
+                        if self._menu_manager.is_holo_power_menu_open() and self._menu_manager.is_holo_power_input_active():
                             # only accept digits
                             if event.text.isdigit():
-                                self._holo_power_menu.append_input_char(event.text)
+                                self._menu_manager.handle_text_input(event.text)
                     elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
@@ -2091,13 +1486,7 @@ class GameDisplay:
                 self._draw_board(screen)
                 self._draw_info_panel(screen)
                 self._draw_hand(screen)
-                self._draw_deck_dropdown(screen)
-                self._draw_holo_power_menu(screen)
-                self._draw_hand_menu(screen)
-                self._draw_board_menu(screen)
-                self._draw_stack_menu(screen)
-                self._draw_cheer_menu(screen)
-                self._draw_support_menu(screen)
+                self._menu_manager.draw_all(screen)
                 self._draw_placement_prompt(screen)
                 self._draw_enlarged_card(screen)
             elif self._state == GameState.DECK_BUILDER:

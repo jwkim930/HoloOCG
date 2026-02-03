@@ -209,6 +209,62 @@ class PlayerZone:
         slot["attached_supports"].append(card)
         return True
 
+    # ========== Pile Operations ==========
+
+    def move_deck_to_holo_power(self) -> bool:
+        """Move top card from main_deck to holo_power.
+
+        :return: True if a card was moved, False if deck was empty.
+        """
+        if not self.main_deck:
+            return False
+        self.holo_power.append(self.main_deck.pop(0))
+        return True
+
+    def move_holo_power_to_archive(self, count: int = 1) -> int:
+        """Move cards from holo_power to archive.
+
+        :param count: Number of cards to move.
+        :return: Actual number of cards moved.
+        """
+        moved = 0
+        for _ in range(count):
+            if self.holo_power:
+                self.archive.append(self.holo_power.pop())
+                moved += 1
+        return moved
+
+    def archive_support_in_effect(self, card: Card) -> bool:
+        """Move a support card from support_in_effect to archive.
+
+        :param card: The card to archive.
+        :return: True if the card was found and archived, False otherwise.
+        """
+        if card in self.support_in_effect:
+            self.support_in_effect.remove(card)
+            self.archive.append(card)
+            return True
+        return False
+
+    def archive_slot(self, slot_data: HolomemSlot) -> None:
+        """Archive a holomem slot with all its attachments.
+
+        Archives in order: stacked cards, attached cheers, attached supports, main card.
+
+        :param slot_data: The slot data to archive.
+        """
+        # Archive stacked cards
+        for stacked in slot_data.get("stacked_cards", []):
+            self.archive.append(stacked)
+        # Archive attached cheers
+        for cheer in slot_data.get("attached_cheers", []):
+            self.archive.append(cheer)
+        # Archive attached supports
+        for support in slot_data.get("attached_supports", []):
+            self.archive.append(support)
+        # Archive main card
+        self.archive.append(slot_data["card"])
+
 
 @dataclass
 class Board:
