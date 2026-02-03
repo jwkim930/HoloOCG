@@ -160,8 +160,9 @@ class BoardModeHandler:
 
     # ========== Slot Data Helpers ==========
 
-    def _get_slot_data(self, slot: str, zone: PlayerZone,
-                       back_index: Optional[int] = None) -> Optional[HolomemSlot]:
+    @staticmethod
+    def get_slot_data(slot: str, zone: PlayerZone,
+                      back_index: Optional[int] = None) -> Optional[HolomemSlot]:
         """Get slot data for the given slot name."""
         if slot == "center":
             return zone.center
@@ -173,8 +174,9 @@ class BoardModeHandler:
             return None
         return None
 
-    def _set_slot_data(self, slot: str, zone: PlayerZone,
-                       data: Optional[HolomemSlot], back_index: Optional[int] = None):
+    @staticmethod
+    def set_slot_data(slot: str, zone: PlayerZone,
+                      data: Optional[HolomemSlot], back_index: Optional[int] = None):
         """Set slot data for the given slot name."""
         if slot == "back":
             if data is None and back_index is not None:
@@ -246,23 +248,23 @@ class BoardModeHandler:
         if not self._move_source_slot or not self._move_source_zone:
             return False
 
-        source_data = self._get_slot_data(self._move_source_slot, self._move_source_zone,
-                                          back_index=self._move_source_back_index)
+        source_data = self.get_slot_data(self._move_source_slot, self._move_source_zone,
+                                         back_index=self._move_source_back_index)
         if not source_data:
             return False
 
         # Check destination is empty (unless moving to back, which just appends)
         if dest_slot != "back":
-            dest_data = self._get_slot_data(dest_slot, self._move_source_zone)
+            dest_data = self.get_slot_data(dest_slot, self._move_source_zone)
             if dest_data is not None:
                 return False
 
         # Remove from source
-        self._set_slot_data(self._move_source_slot, self._move_source_zone, None,
-                            back_index=self._move_source_back_index)
+        self.set_slot_data(self._move_source_slot, self._move_source_zone, None,
+                           back_index=self._move_source_back_index)
 
         # Add to destination
-        self._set_slot_data(dest_slot, self._move_source_zone, source_data)
+        self.set_slot_data(dest_slot, self._move_source_zone, source_data)
 
         self.exit_move_mode()
         self.display.selected_card = None
@@ -299,14 +301,6 @@ class BoardModeHandler:
             self.display.selected_pile_cards = None
             return True
         return False
-
-    def add_cheer_to_life(self):
-        """Add the top cheer card to the life pile."""
-        zone = self.display.engine.board.player_zone
-        if not zone.cheer_deck:
-            return
-        cheer = zone.cheer_deck.pop()
-        zone.life.append(cheer)
 
     def view_cheer_top(self):
         """View the top card of the cheer deck in the info panel."""

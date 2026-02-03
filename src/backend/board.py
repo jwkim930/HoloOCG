@@ -168,6 +168,14 @@ class PlayerZone:
             raise ValueError(f"only cheer cards can be attached, got {card.card_type}")
         slot["attached_cheers"].append(card)
 
+    def add_cheer_to_life(self, count: int):
+        """Add the top [count] cheer cards to the life pile."""
+        if not self.cheer_deck:
+            return
+        for _ in range(count):
+            cheer = self.cheer_deck.pop()
+            self.life.append(cheer)
+
     @staticmethod
     def can_attach_support(slot: HolomemSlot | BackHolomemSlot, card: Card) -> bool:
         """

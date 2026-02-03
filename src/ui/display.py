@@ -268,6 +268,7 @@ class GameDisplay:
             scaled = pygame.transform.scale(img, (width, height))
             self._card_image_cache[cache_key] = scaled
             return scaled
+        return None
 
 
     def _draw_card_back(self, screen: pygame.Surface, x: int, y: int,
@@ -434,7 +435,6 @@ class GameDisplay:
         if attached_supports:
             square_size = 14
             square_y = y + 4  # 4px from top edge
-            padding = 3
 
             # Color map for support subtypes
             support_colors = {
@@ -832,7 +832,7 @@ class GameDisplay:
     def _open_board_menu(self, pos: tuple[int, int], slot: str, zone: PlayerZone,
                           back_index: Optional[int] = None):
         """Open the board card context menu."""
-        slot_data = self._board_mode_handler._get_slot_data(slot, zone, back_index=back_index)
+        slot_data = self._board_mode_handler.get_slot_data(slot, zone, back_index=back_index)
         has_stack = False
         if slot_data:
             has_stack = len(slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])) > 0
@@ -843,7 +843,7 @@ class GameDisplay:
         context = self._menu_manager.board_menu_context
         if not context or not context.slot_name or not context.zone:
             return
-        slot_data = self._board_mode_handler._get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
+        slot_data = self._board_mode_handler.get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return
         stacked = slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])
@@ -867,12 +867,12 @@ class GameDisplay:
         context = self._menu_manager.board_menu_context
         if not context or not context.slot_name or not context.zone:
             return False
-        slot_data = self._board_mode_handler._get_slot_data(
+        slot_data = self._board_mode_handler.get_slot_data(
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
         context.zone.archive_slot(slot_data)
-        self._board_mode_handler._set_slot_data(
+        self._board_mode_handler.set_slot_data(
             context.slot_name, context.zone, None, back_index=context.back_index)
         self._menu_manager.close_board_menu()
         self.selected_card = None
@@ -883,12 +883,12 @@ class GameDisplay:
         context = self._menu_manager.board_menu_context
         if not context or not context.slot_name or not context.zone:
             return False
-        slot_data = self._board_mode_handler._get_slot_data(
+        slot_data = self._board_mode_handler.get_slot_data(
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
         self.engine.move_slot_to_hand(slot_data)
-        self._board_mode_handler._set_slot_data(
+        self._board_mode_handler.set_slot_data(
             context.slot_name, context.zone, None, back_index=context.back_index)
         self._menu_manager.close_board_menu()
         self.selected_card = None
@@ -899,7 +899,7 @@ class GameDisplay:
         context = self._menu_manager.board_menu_context
         if not context or not context.slot_name or not context.zone:
             return
-        source_data = self._board_mode_handler._get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
+        source_data = self._board_mode_handler.get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
         if not source_data:
             return
         source_data["face_up"] = not source_data.get("face_up", True)
@@ -1183,7 +1183,13 @@ class GameDisplay:
             if result == "to_holomem":
                 self.enter_cheer_mode()
             elif result == "to_life":
-                self._board_mode_handler.add_cheer_to_life()
+                self._menu_manager.open_cheer_add_life_dropdown()
+            elif result == "cheer_to_life_confirm":
+                text = self._menu_manager.cheer_menu_input_text
+                if text.isdigit():
+                    count = int(text)
+                    if count > 0:
+                        self.engine.board.player_zone.add_cheer_to_life(count)
                 self._menu_manager.close_cheer_menu()
             elif result == "view_top":
                 self._board_mode_handler.view_cheer_top()
@@ -1455,6 +1461,18 @@ class GameDisplay:
                                 self._menu_manager.close_holo_power_menu()
                             elif event.key == pygame.K_BACKSPACE:
                                 self._menu_manager.handle_backspace()
+                        if self._menu_manager.is_cheer_menu_input_open() and self._menu_manager.is_cheer_menu_input_active():
+                            if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
+                                text = self._menu_manager.cheer_menu_input_text
+                                if text.isdigit():
+                                    count = int(text)
+                                    if count > 0:
+                                        self.engine.board.player_zone.add_cheer_to_life(count)
+                                self._menu_manager.close_cheer_menu()
+                            elif event.key == pygame.K_ESCAPE:
+                                self._menu_manager.close_cheer_menu()
+                            elif event.key == pygame.K_BACKSPACE:
+                                self._menu_manager.handle_backspace()
                     elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
@@ -1465,6 +1483,10 @@ class GameDisplay:
                             if event.text.isdigit():
                                 self._menu_manager.handle_text_input(event.text)
                         if self._menu_manager.is_holo_power_menu_open() and self._menu_manager.is_holo_power_input_active():
+                            # only accept digits
+                            if event.text.isdigit():
+                                self._menu_manager.handle_text_input(event.text)
+                        if self._menu_manager.is_cheer_menu_input_open() and self._menu_manager.is_cheer_menu_input_active():
                             # only accept digits
                             if event.text.isdigit():
                                 self._menu_manager.handle_text_input(event.text)

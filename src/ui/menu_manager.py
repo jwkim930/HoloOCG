@@ -49,6 +49,8 @@ class MenuManager:
 
         # Cheer deck menu
         self._cheer_menu = ContextMenu(MenuConfig(), self._t)
+        # Deck dropdown input submenu for "To LIFE"
+        self._cheer_menu_input = ContextMenu(MenuConfig(), self._t)
 
         # Support in effect menu
         self._support_menu = ContextMenu(MenuConfig(), self._t)
@@ -258,9 +260,20 @@ class MenuManager:
         ]
         self._cheer_menu.open(pos, buttons)
 
+    def open_cheer_add_life_dropdown(self):
+        menu_rect = self._cheer_menu.get_menu_rect()
+        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
+        self._cheer_menu_input.open_with_input(pos, "draw_count")
+
     def close_cheer_menu(self):
         """Close the cheer deck context menu."""
         self._cheer_menu.close()
+        self._cheer_menu_input.close()
+
+    @property
+    def cheer_menu_input_text(self) -> str:
+        """Get the deck dropdown input text."""
+        return self._cheer_menu_input.input_text
 
     # ========== Holo Power Menu ==========
 
@@ -306,6 +319,12 @@ class MenuManager:
     def is_cheer_menu_open(self) -> bool:
         return self._cheer_menu.is_open()
 
+    def is_cheer_menu_input_open(self) -> bool:
+        return self._cheer_menu_input.is_open()
+
+    def is_cheer_menu_input_active(self) -> bool:
+        return self._cheer_menu_input.input_active
+
     def is_holo_power_menu_open(self) -> bool:
         return self._holo_power_menu.is_open()
 
@@ -330,6 +349,8 @@ class MenuManager:
             self._deck_dropdown_input.append_input_char(char)
         elif self._holo_power_menu.input_active:
             self._holo_power_menu.append_input_char(char)
+        elif self._cheer_menu_input.input_active:
+            self._cheer_menu_input.append_input_char(char)
 
     def handle_backspace(self):
         """Handle backspace for active input menus."""
@@ -337,6 +358,8 @@ class MenuManager:
             self._deck_dropdown_input.backspace_input()
         elif self._holo_power_menu.input_active:
             self._holo_power_menu.backspace_input()
+        elif self._cheer_menu_input.input_active:
+            self._cheer_menu_input.backspace_input()
 
     # ========== Drawing ==========
 
@@ -362,6 +385,7 @@ class MenuManager:
 
         # Draw cheer menu
         self._cheer_menu.draw(screen)
+        self._cheer_menu_input.draw(screen)
 
     # ========== Click Handling ==========
 
@@ -436,6 +460,16 @@ class MenuManager:
 
     def handle_cheer_menu_click(self, pos: tuple[int, int]) -> Optional[str]:
         """Handle click on cheer menu. Returns action string or None."""
+        if self._cheer_menu_input.is_open():
+            result = self._cheer_menu_input.handle_click(pos)
+            if result == "input_confirm":
+                return "cheer_to_life_confirm"
+            elif result == "input_activate":
+                return None  # Just activating input
+            elif result == "outside":
+                self._cheer_menu_input.close()
+                return None
+
         result = self._cheer_menu.handle_click(pos)
         if result == "outside":
             self.close_cheer_menu()
