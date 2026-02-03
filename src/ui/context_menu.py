@@ -1,12 +1,27 @@
 """Unified context menu system for all menus in the game."""
 
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Callable, Optional, Any
 import pygame
 
-from src.backend.board import HolomemSlot, PlayerZone
+from src.backend.board import PlayerZone
 from src.backend.cards import Card
 from src.ui.display_util import render_text_fit
+
+
+class MenuId(Enum):
+    """Identifies each menu instance in the menu system."""
+    DECK_DROPDOWN = auto()
+    DECK_DROPDOWN_INPUT = auto()
+    HAND_MENU = auto()
+    BOARD_MENU = auto()
+    STACK_MENU = auto()
+    CHEER_MENU = auto()
+    CHEER_MENU_INPUT = auto()
+    SUPPORT_MENU = auto()
+    SUPPORT_SUBMENU = auto()
+    HOLO_POWER_MENU = auto()
 
 
 @dataclass
