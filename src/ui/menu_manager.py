@@ -28,6 +28,7 @@ class MenuManager:
         MenuId.BOARD_MENU: [MenuId.STACK_MENU],
         MenuId.SUPPORT_MENU: [MenuId.SUPPORT_SUBMENU],
         MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
+        MenuId.ARCHIVE_MENU: [MenuId.ARCHIVE_SUBMENU],
     }
     _PARENT_OF: dict[MenuId, MenuId] = {
         child: parent
@@ -53,12 +54,14 @@ class MenuManager:
         MenuId.BOARD_MENU, MenuId.STACK_MENU,
         MenuId.SUPPORT_MENU, MenuId.SUPPORT_SUBMENU,
         MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
+        MenuId.ARCHIVE_MENU, MenuId.ARCHIVE_SUBMENU,
     ]
 
     # Top-level menus (for is_any_menu_open)
     _TOP_LEVEL_MENUS = [
         MenuId.DECK_DROPDOWN, MenuId.HAND_MENU, MenuId.BOARD_MENU,
         MenuId.SUPPORT_MENU, MenuId.CHEER_MENU, MenuId.HOLO_POWER_MENU,
+        MenuId.ARCHIVE_MENU,
     ]
 
     def __init__(self, locale_func: Callable[[str], str],
@@ -86,6 +89,11 @@ class MenuManager:
                 display_func=lambda card: self._get_support_card_name(card)
             ),
             MenuId.HOLO_POWER_MENU: ContextMenu(MenuConfig(), self._t),
+            MenuId.ARCHIVE_MENU: ContextMenu(MenuConfig(), self._t),
+            MenuId.ARCHIVE_SUBMENU: DynamicListMenu(
+                MenuConfig(width=200), self._t,
+                display_func=lambda card: self._get_card_display_name(card)
+            ),
         }
 
         # Support menu uses built-in submenu support for draw/click delegation
@@ -314,3 +322,48 @@ class MenuManager:
     def open_holo_power_menu(self, pos: tuple[int, int]):
         """Open the holo power context menu with input."""
         self._menus[MenuId.HOLO_POWER_MENU].open_with_input(pos, "power_archive")
+
+    def open_archive_menu(self, pos: tuple[int, int], cards: list[Card], is_opponent: bool = False):
+        """Open the archive context menu."""
+        buttons = [
+            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
+        ]
+        if not is_opponent:
+            buttons += [
+                MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
+                MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
+                MenuButton("to_stage", "to_stage", (90, 70, 100), (120, 100, 130)),
+            ]
+        self._menus[MenuId.ARCHIVE_MENU].open(
+            pos, buttons, context=ContextData(cards=list(cards), is_opponent=is_opponent))
+
+    def open_archive_submenu(self, action: str):
+        """Open the archive submenu for card selection."""
+        context = self._menus[MenuId.ARCHIVE_MENU].context
+        if not context:
+            return
+        cards = context.cards
+        if action == "to_hand":
+            cards = [c for c in cards if c.card_type != "cheer"]
+
+        if action == "to_deck":
+            bg_color = (70, 70, 90)
+            border_color = (100, 100, 120)
+        elif action == "to_hand":
+            bg_color = (70, 90, 70)
+            border_color = (100, 120, 100)
+        elif action == "to_stage":
+            bg_color = (80, 70, 90)
+            border_color = (110, 100, 120)
+        else:  # view
+            bg_color = (70, 90, 90)
+            border_color = (100, 120, 120)
+
+        menu_rect = self._menus[MenuId.ARCHIVE_MENU].get_menu_rect()
+        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
+
+        menu = self._menus[MenuId.ARCHIVE_SUBMENU]
+        if isinstance(menu, DynamicListMenu):
+            menu.open_with_items(pos, cards, context=ContextData(
+                action=action, item_bg_color=bg_color, item_border_color=border_color
+            ))

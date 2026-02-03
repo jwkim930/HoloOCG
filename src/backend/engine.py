@@ -119,3 +119,15 @@ class GameEngine:
         card = slot_data["card"]
         self.player.hand.append(card)
         return card
+
+    # ========== Archive Operations ==========
+
+    def send_archive_to_hand(self, card: Card):
+        """Move a non-cheer card from archive to hand.
+
+        :param card: The card to move from archive.
+        """
+        zone = self.board.player_zone
+        if card in zone.archive and card.card_type != "cheer":
+            zone.archive.remove(card)
+            self.player.hand.append(card)

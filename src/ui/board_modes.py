@@ -25,6 +25,8 @@ class BoardModeHandler:
         self._placement_mode: bool = False
         self._placement_face_up: bool = True
         self._placement_card: Optional[Card] = None
+        self._placement_source: Optional[list] = None
+        self._placement_allow_any_level: bool = False
 
         # Bloom mode state
         self._bloom_mode: bool = False
@@ -39,10 +41,12 @@ class BoardModeHandler:
         # Cheer mode state
         self._cheer_mode: bool = False
         self._cheer_card: Optional[Card] = None
+        self._cheer_source: Optional[list] = None
 
         # Support attach mode state
         self._support_attach_mode: bool = False
         self._support_attach_card: Optional[Card] = None
+        self._support_source: Optional[list] = None
 
     # ========== Mode State Properties ==========
 
@@ -98,16 +102,28 @@ class BoardModeHandler:
 
     # ========== Mode Enter/Exit Methods ==========
 
-    def enter_placement_mode(self, face_up: bool, card: Card):
-        """Enter placement mode with the given card."""
+    def enter_placement_mode(self, face_up: bool, card: Card,
+                             source: list = None, allow_any_level: bool = False):
+        """Enter placement mode with the given card.
+
+        Args:
+            face_up: Whether the card should be placed face-up.
+            card: The card to place.
+            source: The list to remove the card from when placed.
+            allow_any_level: If True, skip the debut/spot level check.
+        """
         self._placement_mode = True
         self._placement_face_up = face_up
         self._placement_card = card
+        self._placement_source = source
+        self._placement_allow_any_level = allow_any_level
 
     def exit_placement_mode(self):
         """Exit placement mode."""
         self._placement_mode = False
         self._placement_card = None
+        self._placement_source = None
+        self._placement_allow_any_level = False
 
     def enter_bloom_mode(self, card: Card):
         """Enter bloom mode with the given card."""
@@ -133,30 +149,51 @@ class BoardModeHandler:
         self._move_source_zone = None
         self._move_source_back_index = None
 
-    def enter_cheer_mode(self):
-        """Enter cheer attachment mode by popping from cheer deck."""
+    def enter_cheer_mode(self, card: Card = None, source: list = None):
+        """Enter cheer attachment mode.
+
+        Args:
+            card: The cheer card to attach. If None, pops from cheer deck.
+            source: The list the card resides in (removed on attach).
+                    If None and card is None, defaults to cheer deck.
+        """
         zone = self.display.engine.board.player_zone
-        if not zone.cheer_deck:
-            return
-        self._cheer_card = zone.cheer_deck.pop()
+        if card is not None:
+            self._cheer_card = card
+            self._cheer_source = source
+        else:
+            if not zone.cheer_deck:
+                return
+            self._cheer_card = zone.cheer_deck.pop()
+            self._cheer_source = zone.cheer_deck
         self._cheer_mode = True
 
     def exit_cheer_mode(self):
-        """Exit cheer attachment mode, returning card to deck if cancelled."""
-        if self._cheer_card:
-            self.display.engine.board.player_zone.cheer_deck.append(self._cheer_card)
+        """Exit cheer attachment mode, returning card to source if cancelled."""
+        if self._cheer_card and self._cheer_source is not None:
+            # Only return if card was removed from source (e.g. popped from cheer deck)
+            if self._cheer_card not in self._cheer_source:
+                self._cheer_source.append(self._cheer_card)
         self._cheer_mode = False
         self._cheer_card = None
+        self._cheer_source = None
 
-    def enter_support_attach_mode(self, card: Card):
-        """Enter support attachment mode with the given card."""
+    def enter_support_attach_mode(self, card: Card, source: list = None):
+        """Enter support attachment mode with the given card.
+
+        Args:
+            card: The support card to attach.
+            source: The list the card currently resides in (removed on attach).
+        """
         self._support_attach_mode = True
         self._support_attach_card = card
+        self._support_source = source
 
     def exit_support_attach_mode(self):
         """Exit support attachment mode."""
         self._support_attach_mode = False
         self._support_attach_card = None
+        self._support_source = None
 
     # ========== Slot Data Helpers ==========
 
@@ -274,10 +311,14 @@ class BoardModeHandler:
         """Attach the cheer card to a holomem slot."""
         if not self._cheer_card or not slot_data:
             return False
+        # Remove from source if still there (e.g. archive)
+        if self._cheer_source is not None and self._cheer_card in self._cheer_source:
+            self._cheer_source.remove(self._cheer_card)
         if "attached_cheers" not in slot_data:
             slot_data["attached_cheers"] = []
         slot_data["attached_cheers"].append(self._cheer_card)
         self._cheer_card = None
+        self._cheer_source = None
         self._cheer_mode = False
         return True
 
@@ -289,11 +330,10 @@ class BoardModeHandler:
         if not PlayerZone.can_attach_support(slot, self._support_attach_card):
             return False
 
-        # Remove from support_in_effect pile and attach to holomem
-        zone = self.display.engine.board.player_zone
+        # Remove from source pile and attach to holomem
         card = self._support_attach_card
-        if card in zone.support_in_effect:
-            zone.support_in_effect.remove(card)
+        if self._support_source is not None and card in self._support_source:
+            self._support_source.remove(card)
             PlayerZone.attach_support(slot, card)
             self.exit_support_attach_mode()
             self.display.selected_card = None
@@ -316,10 +356,11 @@ class BoardModeHandler:
         if card is None:
             return False
 
-        # Only debut and spot can be placed directly from hand
-        level = card.data.get("level", "")
-        if level not in ("debut", "spot"):
-            return False
+        # Only debut and spot can be placed directly (unless allow_any_level)
+        if not self._placement_allow_any_level:
+            level = card.data.get("level", "")
+            if level not in ("debut", "spot"):
+                return False
 
         # Create slot data
         slot_data = BackHolomemSlot(
@@ -337,8 +378,9 @@ class BoardModeHandler:
         else:
             return False  # Invalid slot
 
-        # Remove card from hand
-        self.display.engine.player.hand.remove(card)
+        # Remove card from source
+        if self._placement_source is not None and card in self._placement_source:
+            self._placement_source.remove(card)
         self.exit_placement_mode()
         self.display.selected_card = None
         return True

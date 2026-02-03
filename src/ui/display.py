@@ -785,7 +785,8 @@ class GameDisplay:
 
     def enter_placement_mode(self, face_up: bool):
         """Enter placement mode with the selected card."""
-        self._board_mode_handler.enter_placement_mode(face_up, self._get_hand_menu_card())
+        self._board_mode_handler.enter_placement_mode(
+            face_up, self._get_hand_menu_card(), source=self.engine.player.hand)
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
     def enter_bloom_mode(self):
@@ -830,6 +831,27 @@ class GameDisplay:
         """Move a support card from the support in effect pile to the archive."""
         self.engine.board.player_zone.archive_support_in_effect(card)
         self.selected_card = None
+        self.selected_pile = None
+        self.selected_pile_cards = None
+
+    def _archive_card_to_stage(self, card: Card):
+        """Move a card from archive to the stage, entering the appropriate mode."""
+        zone = self.engine.board.player_zone
+        if card not in zone.archive:
+            return
+        if card.card_type == "cheer":
+            self._board_mode_handler.enter_cheer_mode(card=card, source=zone.archive)
+        elif card.card_type == "support":
+            subtype = card.data.get("subtype", "")
+            if subtype in ("tool", "mascot", "fan"):
+                self._board_mode_handler.enter_support_attach_mode(
+                    card, source=zone.archive)
+            else:
+                zone.archive.remove(card)
+                zone.support_in_effect.append(card)
+        elif card.card_type == "holomem":
+            self._board_mode_handler.enter_placement_mode(
+                face_up=True, card=card, source=zone.archive, allow_any_level=True)
         self.selected_pile = None
         self.selected_pile_cards = None
 
@@ -1160,7 +1182,9 @@ class GameDisplay:
                             self._archive_support_card(card)
                             self._menu_manager.close_group(MenuId.SUPPORT_MENU)
                         elif action == "attach":
-                            self._board_mode_handler.enter_support_attach_mode(card)
+                            zone = self.engine.board.player_zone
+                            self._board_mode_handler.enter_support_attach_mode(
+                                card, source=zone.support_in_effect)
                             self._menu_manager.close_group(MenuId.SUPPORT_MENU)
                     return
                 return
@@ -1204,6 +1228,49 @@ class GameDisplay:
             elif result == "view_top":
                 self._board_mode_handler.view_cheer_top()
                 self._menu_manager.close_group(MenuId.CHEER_MENU)
+            return
+
+        # handle archive menu clicks
+        if self._menu_manager.is_open(MenuId.ARCHIVE_MENU):
+            # Check submenu first (it's on top)
+            if self._menu_manager.is_open(MenuId.ARCHIVE_SUBMENU):
+                result = self._menu_manager.handle_menu_click(MenuId.ARCHIVE_SUBMENU, (x, y))
+                if result and result.startswith("item:"):
+                    card = self._menu_manager.get_clicked_item(MenuId.ARCHIVE_SUBMENU, result)
+                    if card:
+                        ctx = self._menu_manager.get_context(MenuId.ARCHIVE_SUBMENU)
+                        action = ctx.action if ctx else "view"
+                        if action == "view":
+                            self.selected_card = card
+                            self.selected_card_hidden = False
+                            self.selected_pile = None
+                            self.selected_pile_cards = None
+                        elif action == "to_deck":
+                            self.engine.board.player_zone.send_archive_to_deck(card)
+                            self.selected_card = None
+                            self.selected_pile = None
+                            self.selected_pile_cards = None
+                        elif action == "to_hand":
+                            self.engine.send_archive_to_hand(card)
+                            self.selected_card = None
+                            self.selected_pile = None
+                            self.selected_pile_cards = None
+                        elif action == "to_stage":
+                            self._archive_card_to_stage(card)
+                        self._menu_manager.close_group(MenuId.ARCHIVE_MENU)
+                    return
+                return
+
+            # Check main menu buttons
+            result = self._menu_manager.handle_menu_click(MenuId.ARCHIVE_MENU, (x, y))
+            if result == "view_info":
+                self._menu_manager.open_archive_submenu("view")
+            elif result == "to_deck":
+                self._menu_manager.open_archive_submenu("to_deck")
+            elif result == "to_hand":
+                self._menu_manager.open_archive_submenu("to_hand")
+            elif result == "to_stage":
+                self._menu_manager.open_archive_submenu("to_stage")
             return
 
         # handle board interaction modes (cheer, support attach, move, bloom, placement)
@@ -1279,6 +1346,30 @@ class GameDisplay:
                             self.selected_card = pile[-1]
                             self.selected_card_hidden = False
                             self.selected_pile = "support_in_effect"
+                            self.selected_pile_cards = pile
+                        return
+                    # handle archive pile (two-click pattern)
+                    if click_result.pile_name == "archive":
+                        pile = click_result.pile
+                        if pile:
+                            if (self.selected_pile == "archive" and
+                                self.selected_pile_cards is pile):
+                                is_opp = click_result.is_opponent
+                                y_base = 0 if is_opp else self.BOARD_HALF_HEIGHT
+                                ax, ay, aw, ah = self.transform_zone_pos(
+                                    self.ZONE_ARCHIVE, y_base, is_opp)
+                                if is_opp:
+                                    menu_x = ax + aw + 5
+                                else:
+                                    menu_x = ax - 145
+                                menu_y = ay
+                                self._menu_manager.open_archive_menu(
+                                    (menu_x, menu_y), pile, is_opp)
+                                return
+                            # First click - show top card
+                            self.selected_card = pile[-1]
+                            self.selected_card_hidden = False
+                            self.selected_pile = "archive"
                             self.selected_pile_cards = pile
                         return
                     self.selected_pile = click_result.pile_name

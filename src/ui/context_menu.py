@@ -22,6 +22,8 @@ class MenuId(Enum):
     SUPPORT_MENU = auto()
     SUPPORT_SUBMENU = auto()
     HOLO_POWER_MENU = auto()
+    ARCHIVE_MENU = auto()
+    ARCHIVE_SUBMENU = auto()
 
 
 @dataclass

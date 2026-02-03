@@ -1,3 +1,4 @@
+import random
 from dataclasses import dataclass, field
 from typing import TypedDict
 
@@ -272,6 +273,22 @@ class PlayerZone:
             self.archive.append(support)
         # Archive main card
         self.archive.append(slot_data["card"])
+
+    def send_archive_to_deck(self, card: Card):
+        """Move a card from archive to the appropriate deck and shuffle.
+
+        Cheer cards go to cheer_deck, all others go to main_deck.
+
+        :param card: The card to move from archive.
+        """
+        if card in self.archive:
+            self.archive.remove(card)
+            if card.card_type == "cheer":
+                self.cheer_deck.append(card)
+                random.shuffle(self.cheer_deck)
+            else:
+                self.main_deck.append(card)
+                random.shuffle(self.main_deck)
 
 
 @dataclass
