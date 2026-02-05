@@ -217,6 +217,7 @@ class MenuManager:
         buttons = [
             MenuButton("draw_1", "draw_1", (70, 70, 80), (100, 100, 110)),
             MenuButton("draw_n", "draw_n", (70, 80, 70), (100, 110, 100)),
+            MenuButton("shuffle", "shuffle", (100, 80, 80), (130, 110, 110)),
             MenuButton("to_holo_power", "to_holo_power", (80, 70, 90), (110, 100, 120)),
             MenuButton("peek_deck", "peek_deck", (80, 80, 100), (110, 110, 130))
         ]

@@ -1238,6 +1238,9 @@ class GameDisplay:
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_n":
                 self._menu_manager.open_deck_draw_n_input()
+            elif result == "shuffle":
+                random.shuffle(self.engine.board.player_zone.main_deck)
+                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "to_holo_power":
                 self.engine.board.player_zone.move_deck_to_holo_power()
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
