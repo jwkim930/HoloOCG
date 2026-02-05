@@ -53,11 +53,10 @@ class GameEngine:
                 drawn += 1
         return drawn
 
-    def send_hand_to_deck(self, card: Card = None, shuffle: bool = True) -> bool:
+    def send_hand_to_deck(self, card: Card = None) -> bool:
         """Send card (or all cards if None) from hand to main_deck.
 
         :param card: The card to send, or None to send all cards.
-        :param shuffle: Whether to shuffle the deck after adding cards.
         :return: True if operation succeeded, False if card was not in hand.
         """
         zone = self.board.player_zone
@@ -69,8 +68,6 @@ class GameEngine:
             zone.main_deck.append(card)
         else:
             return False
-        if shuffle:
-            random.shuffle(zone.main_deck)
         return True
 
     def send_hand_to_archive(self, card: Card) -> bool:

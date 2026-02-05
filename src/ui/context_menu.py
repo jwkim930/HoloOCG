@@ -13,7 +13,9 @@ from src.ui.display_util import render_text_fit
 class MenuId(Enum):
     """Identifies each menu instance in the menu system."""
     DECK_DROPDOWN = auto()
-    DECK_DROPDOWN_INPUT = auto()
+    DECK_DROPDOWN_DRAW_INPUT = auto()
+    DECK_DROPDOWN_PEEK_INPUT = auto()
+    PEEK_DECK_CONTEXT_MENU = auto()
     HAND_MENU = auto()
     BOARD_MENU = auto()
     STACK_MENU = auto()

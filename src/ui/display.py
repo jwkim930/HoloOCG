@@ -146,6 +146,9 @@ class GameDisplay:
         # Card info panel (initialized after pygame.init in _load_assets)
         self._card_info_panel: Optional[CardInfoPanel] = None
 
+        # Peek mode (updated by draw_peek_mode)
+        self._peek_card_rects: Optional[list[pygame.Rect]] = None
+
         # Unified menu manager for all context menus
         self._menu_manager = MenuManager(
             self._t,
@@ -780,6 +783,47 @@ class GameDisplay:
             # show card back as placeholder
             self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
 
+    def _draw_peek_mode(self, screen: pygame.Surface):
+        """Draw the peek mode overlay."""
+        board_modes = self._board_mode_handler
+        if not board_modes.peek_mode or not board_modes.peek_cards:
+            return
+
+        # dim board area
+        overlay = pygame.Surface((self.BOARD_WIDTH, self.height), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        screen.blit(overlay, (0, 0))
+
+        # calculate enlarged size (fit within screen with padding)
+        padding = 20
+        max_width = (self.BOARD_WIDTH - (len(board_modes.peek_cards) + 1) * padding) / len(board_modes.peek_cards)
+        max_height = self.height - 2 * padding
+
+        # card aspect ratio is 400:559
+        card_ratio = 400 / 559
+        if max_width / max_height > card_ratio:
+            # height is the constraint
+            enlarged_height = max_height
+            enlarged_width = int(enlarged_height * card_ratio)
+        else:
+            # width is the constraint
+            enlarged_width = max_width
+            enlarged_height = int(enlarged_width / card_ratio)
+
+        # draw cards and save rects
+        self._peek_card_rects = []
+        for i, card in enumerate(board_modes.peek_cards):
+            card_img = self._get_card_image(card, enlarged_width, enlarged_height)
+            card_x = (i + 1) * padding + i * enlarged_width
+            card_y = (self.height - enlarged_height) // 2
+            self._peek_card_rects.append(pygame.Rect(card_x, card_y, enlarged_width, enlarged_height))
+
+            if card_img:
+                screen.blit(card_img, (card_x, card_y))
+            else:
+                # show card back as placeholder
+                self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
+
     def _get_hand_menu_card(self) -> Optional[Card]:
         """Get the card from the hand menu context."""
         ctx = self._menu_manager.get_context(MenuId.HAND_MENU)
@@ -940,8 +984,12 @@ class GameDisplay:
         count = int(text)
         if count <= 0:
             return
-        if menu_id == MenuId.DECK_DROPDOWN_INPUT:
+        if menu_id == MenuId.DECK_DROPDOWN_DRAW_INPUT:
             self.engine.draw_cards(count)
+        elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
+            self._board_mode_handler.enter_peek_mode(
+                self.engine.board.player_zone.main_deck[:count]
+            )
         elif menu_id == MenuId.HOLO_POWER_MENU:
             self.engine.board.player_zone.move_holo_power_to_archive(count)
         elif menu_id == MenuId.CHEER_MENU_INPUT:
@@ -1099,6 +1147,18 @@ class GameDisplay:
 
         return None
 
+    def handle_peek_mode_click(self, x: int, y: int) -> str | Card:
+        """Handle mouse click in peek mode."""
+        if x > self.BOARD_WIDTH or self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+            # ignore card click when context menu is already open
+            return "ignore"
+        if self._peek_card_rects is not None:
+            for i, card_rect in enumerate(self._peek_card_rects):
+                if card_rect.collidepoint(x, y):
+                    return f"card:{i}"
+        # close it on board click (excluding info panel)
+        return "close"
+
     def _handle_click(self, pos: tuple[int, int]):
         """Handle mouse click to select cards or toggle enlarged view."""
         x, y = pos
@@ -1108,12 +1168,70 @@ class GameDisplay:
             self._show_enlarged_card = False
             return
 
+        # handle peek mode click
+        if self._board_mode_handler.peek_mode:
+            result = self.handle_peek_mode_click(x, y)
+            if result == "close":
+                if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+                    self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
+                else:
+                    self._board_mode_handler.exit_peek_mode()
+                    # clear info panel
+                    self.selected_card = None
+                    self.selected_card_hidden = False
+                    self.selected_pile = None
+                    self.selected_pile_cards = None
+
+                return
+            elif result.startswith("card:"):
+                # open context menu for peek card
+                i = int(result.split(':')[1])
+                self._menu_manager.open_peek_deck_menu((x, y), self._board_mode_handler.peek_cards[i])
+                return
+            elif result == "ignore":
+                # do nothing (let code below handle click)
+                pass
+
+        # handle peek context menu clicks
+        if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+            result = self._menu_manager.handle_menu_click(MenuId.PEEK_DECK_CONTEXT_MENU, (x, y))
+            if result == "outside":
+                pass  # let the menu close
+            elif result == "view_info":
+                card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
+                self.selected_card = card
+                self.selected_card_hidden = False
+                self.selected_pile = None
+                self.selected_pile_cards = None
+            elif result == "to_hand":
+                card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
+                self.engine.board.player_zone.remove_from_main(card)
+                self.engine.player.hand.append(card)
+                self._board_mode_handler.remove_peek_card(card)
+                # remove from info panel
+                self.selected_card = None
+                self.selected_card_hidden = False
+                self.selected_pile = None
+                self.selected_pile_cards = None
+            elif result == "to_archive":
+                card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
+                self.engine.board.player_zone.remove_from_main(card)
+                self.engine.board.player_zone.archive.append(card)
+                self._board_mode_handler.remove_peek_card(card)
+                # remove from info panel
+                self.selected_card = None
+                self.selected_card_hidden = False
+                self.selected_pile = None
+                self.selected_pile_cards = None
+            self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
+            return
+
         # handle deck dropdown clicks
         if self._menu_manager.is_open(MenuId.DECK_DROPDOWN):
             result = self._menu_manager.handle_menu_click(MenuId.DECK_DROPDOWN, (x, y))
             if result == "deck_draw_n_confirm":
-                self._execute_input_confirm(MenuId.DECK_DROPDOWN_INPUT,
-                                            self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_INPUT))
+                self._execute_input_confirm(MenuId.DECK_DROPDOWN_DRAW_INPUT,
+                                            self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_DRAW_INPUT))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_1":
                 self.engine.draw_cards(1)
@@ -1122,6 +1240,14 @@ class GameDisplay:
                 self._menu_manager.open_deck_draw_n_input()
             elif result == "to_holo_power":
                 self.engine.board.player_zone.move_deck_to_holo_power()
+                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+            elif result == "peek_deck":
+                self._menu_manager.open_peek_deck_input()
+            elif result == "peek_deck_confirm":
+                to_peek = int(self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
+                self._board_mode_handler.enter_peek_mode(
+                    self.engine.board.player_zone.main_deck[:to_peek]
+                )
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             return
 
@@ -1528,6 +1654,7 @@ class GameDisplay:
                     pass
 
         pygame.init()
+        pygame.display.set_icon(pygame.image.load(os.path.join(ROOT_DIR, "data", "other_images", "game_mark.png")))
         screen = pygame.display.set_mode((self.width, self.height))
         pygame.display.set_caption(self._t("window_title"))
         clock = pygame.time.Clock()
@@ -1605,6 +1732,7 @@ class GameDisplay:
                 self._draw_board(screen)
                 self._draw_info_panel(screen)
                 self._draw_hand(screen)
+                self._draw_peek_mode(screen)
                 self._menu_manager.draw_all(screen)
                 self._draw_placement_prompt(screen)
                 self._draw_enlarged_card(screen)

@@ -1,4 +1,4 @@
-"""Board interaction mode handlers for placement, bloom, move, cheer, and support attachment."""
+"""Board interaction mode handlers for various modes."""
 
 from typing import Callable, Optional, TYPE_CHECKING
 import pygame
@@ -14,8 +14,7 @@ class BoardModeHandler:
     """
     Handles all special board interaction modes and their state.
 
-    Consolidates slot detection logic and mode state management
-    (cheer attachment, support attachment, move, bloom, placement).
+    Consolidates slot detection logic and mode state management.
     """
 
     def __init__(self, display: 'GameDisplay'):
@@ -47,6 +46,10 @@ class BoardModeHandler:
         self._support_attach_mode: bool = False
         self._support_attach_card: Optional[Card] = None
         self._support_source: Optional[list] = None
+
+        # Main deck peek mode
+        self._peek_mode: bool = False
+        self._peek_cards: Optional[list[Card]] = None
 
     # ========== Mode State Properties ==========
 
@@ -99,6 +102,14 @@ class BoardModeHandler:
     def support_attach_card(self) -> Optional[Card]:
         """The support card being attached."""
         return self._support_attach_card
+
+    @property
+    def peek_mode(self) -> bool:
+        return self._peek_mode
+
+    @property
+    def peek_cards(self) -> list[Card]:
+        return list(self._peek_cards)
 
     # ========== Mode Enter/Exit Methods ==========
 
@@ -195,6 +206,16 @@ class BoardModeHandler:
         self._support_attach_card = None
         self._support_source = None
 
+    def enter_peek_mode(self, to_peek: list[Card]):
+        """Enter peek deck mode with the given cards."""
+        self._peek_mode = True
+        self._peek_cards = to_peek
+
+    def exit_peek_mode(self):
+        """Exit peek deck mode."""
+        self._peek_mode = False
+        self._peek_cards = None
+
     # ========== Slot Data Helpers ==========
 
     @staticmethod
@@ -228,6 +249,16 @@ class BoardModeHandler:
                 zone.center = data
             elif slot == "collab":
                 zone.collab = data
+
+    def remove_peek_card(self, card: Card) -> Card | None:
+        """Remove a card from the peek list."""
+        if not self._peek_mode:
+            return None
+
+        for i, c in enumerate(self._peek_cards):
+            if c is card:
+                return self._peek_cards.pop(i)
+        return None
 
     # ========== Mode Action Methods ==========
 

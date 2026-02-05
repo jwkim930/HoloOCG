@@ -137,6 +137,12 @@ class PlayerZone:
                 return self._back.pop(i)
         return None
 
+    def remove_from_main(self, card: Card) -> Card | None:
+        for i, c in enumerate(self.main_deck):
+            if c is card:
+                return self.main_deck.pop(i)
+        return None
+
     def pop_from_back(self, back_index: int) -> BackHolomemSlot | None:
         """
         Remove a holomem from the back row by index.
@@ -285,10 +291,8 @@ class PlayerZone:
             self.archive.remove(card)
             if card.card_type == "cheer":
                 self.cheer_deck.append(card)
-                random.shuffle(self.cheer_deck)
             else:
                 self.main_deck.append(card)
-                random.shuffle(self.main_deck)
 
     def send_life_to_deck(self):
         """Move a cheer from LIFE to cheer deck (mostly for reverting during setup)."""

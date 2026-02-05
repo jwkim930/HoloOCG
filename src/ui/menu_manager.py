@@ -24,7 +24,7 @@ class MenuManager:
 
     # Parent-child relationships for close_group
     _CHILDREN: dict[MenuId, list[MenuId]] = {
-        MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_INPUT],
+        MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT],
         MenuId.BOARD_MENU: [MenuId.STACK_MENU],
         MenuId.SUPPORT_MENU: [MenuId.SUPPORT_SUBMENU],
         MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
@@ -37,18 +37,24 @@ class MenuManager:
     }
 
     # Menus that have text input
-    _INPUT_MENUS = [MenuId.DECK_DROPDOWN_INPUT, MenuId.HOLO_POWER_MENU, MenuId.CHEER_MENU_INPUT]
+    _INPUT_MENUS = [
+        MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
+        MenuId.HOLO_POWER_MENU,
+        MenuId.CHEER_MENU_INPUT
+    ]
 
     # Confirm action strings returned by handle_menu_click for input menus
     _CONFIRM_ACTIONS: dict[MenuId, str] = {
-        MenuId.DECK_DROPDOWN_INPUT: "deck_draw_n_confirm",
+        MenuId.DECK_DROPDOWN_DRAW_INPUT: "deck_draw_n_confirm",
+        MenuId.DECK_DROPDOWN_PEEK_INPUT: "peek_deck_confirm",
         MenuId.HOLO_POWER_MENU: "holo_power_archive_confirm",
         MenuId.CHEER_MENU_INPUT: "cheer_to_life_confirm",
     }
 
     # Draw order (z-order)
     _DRAW_ORDER = [
-        MenuId.DECK_DROPDOWN, MenuId.DECK_DROPDOWN_INPUT,
+        MenuId.DECK_DROPDOWN, MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
+        MenuId.PEEK_DECK_CONTEXT_MENU,
         MenuId.HOLO_POWER_MENU,
         MenuId.HAND_MENU,
         MenuId.BOARD_MENU, MenuId.STACK_MENU,
@@ -75,7 +81,9 @@ class MenuManager:
         # Registry of all menus
         self._menus: dict[MenuId, ContextMenu | DynamicListMenu] = {
             MenuId.DECK_DROPDOWN: ContextMenu(MenuConfig(width=160), self._t),
-            MenuId.DECK_DROPDOWN_INPUT: ContextMenu(MenuConfig(), self._t),
+            MenuId.DECK_DROPDOWN_DRAW_INPUT: ContextMenu(MenuConfig(), self._t),
+            MenuId.DECK_DROPDOWN_PEEK_INPUT: ContextMenu(MenuConfig(), self._t),
+            MenuId.PEEK_DECK_CONTEXT_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.HAND_MENU: ContextMenu(MenuConfig(width=160), self._t),
             MenuId.BOARD_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.STACK_MENU: DynamicListMenu(
@@ -210,6 +218,7 @@ class MenuManager:
             MenuButton("draw_1", "draw_1", (70, 70, 80), (100, 100, 110)),
             MenuButton("draw_n", "draw_n", (70, 80, 70), (100, 110, 100)),
             MenuButton("to_holo_power", "to_holo_power", (80, 70, 90), (110, 100, 120)),
+            MenuButton("peek_deck", "peek_deck", (80, 80, 100), (110, 110, 130))
         ]
         self._menus[MenuId.DECK_DROPDOWN].open(pos, buttons, context=ContextData(zone=zone))
 
@@ -217,7 +226,13 @@ class MenuManager:
         """Open the Draw N input submenu."""
         menu_rect = self._menus[MenuId.DECK_DROPDOWN].get_menu_rect()
         pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-        self._menus[MenuId.DECK_DROPDOWN_INPUT].open_with_input(pos, "draw_count")
+        self._menus[MenuId.DECK_DROPDOWN_DRAW_INPUT].open_with_input(pos, "draw_count")
+
+    def open_peek_deck_input(self):
+        """Open the Peek Deck input submenu."""
+        menu_rect = self._menus[MenuId.DECK_DROPDOWN].get_menu_rect()
+        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
+        self._menus[MenuId.DECK_DROPDOWN_PEEK_INPUT].open_with_input(pos, "draw_count")
 
     def open_hand_menu(self, pos: tuple[int, int], card: Card):
         """Open the hand card context menu."""
@@ -378,3 +393,12 @@ class MenuManager:
             MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130))
         ]
         self._menus[MenuId.LIFE_MENU].open(pos, buttons, context=ContextData(cards=life_pile))
+
+    def open_peek_deck_menu(self, pos: tuple[int, int], card: Card):
+        """Open the Peek Deck menu within peek mode."""
+        buttons = [
+            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
+            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
+            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100))
+        ]
+        self._menus[MenuId.PEEK_DECK_CONTEXT_MENU].open(pos, buttons, context=ContextData(card=card))

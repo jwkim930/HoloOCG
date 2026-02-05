@@ -87,5 +87,6 @@
     "attach_prompt": "Choose a Holomem",
     "pile_support_in_effect": "In Effect",
     "play_support": "Use",
-    "power_archive": "Archive"
+    "power_archive": "Archive",
+    "peek_deck": "Peek Top"
 }
