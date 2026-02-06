@@ -145,11 +145,14 @@ class GameDisplay:
         # Card info panel (initialized after pygame.init in _load_assets)
         self._card_info_panel: Optional[CardInfoPanel] = None
 
-        # Peek mode (updated by draw_peek_mode)
-        self._peek_card_rects: Optional[list[pygame.Rect]] = None
+        # Peek mode
+        self.peek_mode: bool = False
+        self.peek_cards: Optional[Deck] = None
+        self._peek_cards_rects: Optional[list[pygame.Rect]] = None   # updated by draw_peek_mode
 
         # Unified menu manager for all context menus
         self._menu_manager = MenuManager(
+            self.engine,
             self._t,
             self._get_card_display_name,
             self._get_support_card_name
@@ -784,7 +787,7 @@ class GameDisplay:
     def _draw_peek_mode(self, screen: pygame.Surface):
         """Draw the peek mode overlay."""
         board_modes = self._board_mode_handler
-        if not board_modes.peek_mode or not board_modes.peek_cards:
+        if not self.peek_mode or not self.peek_cards:
             return
 
         # dim board area
@@ -794,7 +797,7 @@ class GameDisplay:
 
         # calculate enlarged size (fit within screen with padding)
         padding = 20
-        max_width = (self.BOARD_WIDTH - (len(board_modes.peek_cards) + 1) * padding) / len(board_modes.peek_cards)
+        max_width = (self.BOARD_WIDTH - (len(self.peek_cards) + 1) * padding) / len(self.peek_cards)
         max_height = self.height - 2 * padding
 
         # card aspect ratio is 400:559
@@ -809,12 +812,12 @@ class GameDisplay:
             enlarged_height = int(enlarged_width / card_ratio)
 
         # draw cards and save rects
-        self._peek_card_rects = []
-        for i, card in enumerate(board_modes.peek_cards.cards):
+        self._peek_cards_rects = []
+        for i, card in enumerate(self.peek_cards.cards):
             card_img = self._get_card_image(card, enlarged_width, enlarged_height)
             card_x = (i + 1) * padding + i * enlarged_width
             card_y = (self.height - enlarged_height) // 2
-            self._peek_card_rects.append(pygame.Rect(card_x, card_y, enlarged_width, enlarged_height))
+            self._peek_cards_rects.append(pygame.Rect(card_x, card_y, enlarged_width, enlarged_height))
 
             if card_img:
                 screen.blit(card_img, (card_x, card_y))
@@ -974,24 +977,6 @@ class GameDisplay:
         source_data["face_up"] = not source_data.get("face_up", True)
         self._menu_manager.close_group(MenuId.BOARD_MENU)
 
-    def _execute_input_confirm(self, menu_id: MenuId, text: str):
-        """Execute the confirm action for an input menu."""
-        if not text.isdigit():
-            return
-        count = int(text)
-        if count <= 0:
-            return
-        if menu_id == MenuId.DECK_DROPDOWN_DRAW_INPUT:
-            self.engine.draw_cards(count)
-        elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
-            self._board_mode_handler.enter_peek_mode(
-                Deck(self.engine.board.player_zone.main_deck.peek(count))
-            )
-        elif menu_id == MenuId.HOLO_POWER_MENU:
-            self.engine.board.player_zone.move_holo_power_to_archive(count)
-        elif menu_id == MenuId.CHEER_MENU_INPUT:
-            self.engine.board.player_zone.add_cheer_to_life(count)
-
     def _draw_placement_prompt(self, screen: pygame.Surface):
         """Draw the placement, bloom, or move mode prompt."""
         if self.placement_mode:
@@ -1149,8 +1134,8 @@ class GameDisplay:
         if x > self.BOARD_WIDTH or self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
             # ignore card click when context menu is already open
             return "ignore"
-        if self._peek_card_rects is not None:
-            for i, card_rect in enumerate(self._peek_card_rects):
+        if self._peek_cards_rects is not None:
+            for i, card_rect in enumerate(self._peek_cards_rects):
                 if card_rect.collidepoint(x, y):
                     return f"card:{i}"
         # close it on board click (excluding info panel)
@@ -1166,13 +1151,14 @@ class GameDisplay:
             return
 
         # handle peek mode click
-        if self._board_mode_handler.peek_mode:
+        if self.peek_mode:
             result = self.handle_peek_mode_click(x, y)
             if result == "close":
                 if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
                     self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
                 else:
-                    self._board_mode_handler.exit_peek_mode()
+                    self.peek_mode = False
+                    self.peek_cards = None
                     # clear info panel
                     self.selected_card = None
                     self.selected_card_hidden = False
@@ -1182,7 +1168,7 @@ class GameDisplay:
             elif result.startswith("card:"):
                 # open context menu for peek card
                 i = int(result.split(':')[1])
-                self._menu_manager.open_peek_deck_menu((x, y), self._board_mode_handler.peek_cards.cards[i])
+                self._menu_manager.open_peek_deck_menu((x, y), self.peek_cards.cards[i])
                 return
             elif result == "ignore":
                 # do nothing (let code below handle click)
@@ -1203,7 +1189,7 @@ class GameDisplay:
                 card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
                 self.engine.board.player_zone.main_deck.remove(card)
                 self.engine.player.hand.add_to_top([card])
-                self._board_mode_handler.remove_peek_card(card)
+                self.peek_cards.remove(card)
                 # remove from info panel
                 self.selected_card = None
                 self.selected_card_hidden = False
@@ -1213,7 +1199,7 @@ class GameDisplay:
                 card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
                 self.engine.board.player_zone.main_deck.remove(card)
                 self.engine.board.player_zone.archive.add_to_top([card])
-                self._board_mode_handler.remove_peek_card(card)
+                self.peek_cards.remove(card)
                 # remove from info panel
                 self.selected_card = None
                 self.selected_card_hidden = False
@@ -1226,8 +1212,7 @@ class GameDisplay:
         if self._menu_manager.is_open(MenuId.DECK_DROPDOWN):
             result = self._menu_manager.handle_menu_click(MenuId.DECK_DROPDOWN, (x, y))
             if result == "deck_draw_n_confirm":
-                self._execute_input_confirm(MenuId.DECK_DROPDOWN_DRAW_INPUT,
-                                            self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_DRAW_INPUT))
+                self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_DRAW_INPUT)
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_1":
                 self.engine.draw_cards(1)
@@ -1244,9 +1229,8 @@ class GameDisplay:
                 self._menu_manager.open_peek_deck_input()
             elif result == "peek_deck_confirm":
                 to_peek = int(self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
-                self._board_mode_handler.enter_peek_mode(
-                    Deck(self.engine.board.player_zone.main_deck.peek(to_peek))
-                )
+                self.peek_mode = True
+                self.peek_cards = Deck(self.engine.board.player_zone.main_deck.peek(to_peek))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             return
 
@@ -1254,8 +1238,7 @@ class GameDisplay:
         if self._menu_manager.is_open(MenuId.HOLO_POWER_MENU):
             result = self._menu_manager.handle_menu_click(MenuId.HOLO_POWER_MENU, (x, y))
             if result == "holo_power_archive_confirm":
-                self._execute_input_confirm(MenuId.HOLO_POWER_MENU,
-                                            self._menu_manager.get_input_text(MenuId.HOLO_POWER_MENU))
+                self._menu_manager.execute_input_confirm(self, MenuId.HOLO_POWER_MENU)
                 self._menu_manager.close_group(MenuId.HOLO_POWER_MENU)
             return
 
@@ -1349,8 +1332,7 @@ class GameDisplay:
             elif result == "to_life":
                 self._menu_manager.open_cheer_add_life_dropdown()
             elif result == "cheer_to_life_confirm":
-                self._execute_input_confirm(MenuId.CHEER_MENU_INPUT,
-                                            self._menu_manager.get_input_text(MenuId.CHEER_MENU_INPUT))
+                self._menu_manager.execute_input_confirm(self, MenuId.CHEER_MENU_INPUT)
                 self._menu_manager.close_group(MenuId.CHEER_MENU)
             elif result == "view_top":
                 self._board_mode_handler.view_cheer_top()
@@ -1698,8 +1680,7 @@ class GameDisplay:
                         active_input = self._menu_manager.get_active_input_menu()
                         if active_input is not None:
                             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                                text = self._menu_manager.get_input_text(active_input)
-                                self._execute_input_confirm(active_input, text)
+                                self._menu_manager.execute_input_confirm(self, active_input)
                                 self._menu_manager.close_group(active_input)
                             elif event.key == pygame.K_ESCAPE:
                                 self._menu_manager.close_group(active_input)

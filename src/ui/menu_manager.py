@@ -1,10 +1,14 @@
 """Unified menu management for the game display."""
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING
 import pygame
+
+if TYPE_CHECKING:
+    from src.ui.display import GameDisplay
 
 from src.backend.board import PlayerZone
 from src.backend.cards import Card, Deck
+from src.backend.engine import GameEngine
 from src.ui.context_menu import (
     ContextMenu, MenuButton, MenuConfig, DynamicListMenu, ContextData, MenuId
 )
@@ -71,9 +75,10 @@ class MenuManager:
         MenuId.ARCHIVE_MENU,
     ]
 
-    def __init__(self, locale_func: Callable[[str], str],
+    def __init__(self, engine: GameEngine, locale_func: Callable[[str], str],
                  card_display_func: Callable[[Card], str],
                  support_display_func: Callable[[Card], str]):
+        self._engine = engine
         self._t = locale_func
         self._get_card_display_name = card_display_func
         self._get_support_card_name = support_display_func
@@ -202,6 +207,25 @@ class MenuManager:
             if self._menus[menu_id].input_active:
                 self._menus[menu_id].backspace_input()
                 return
+
+    def execute_input_confirm(self, display: 'GameDisplay', menu_id: MenuId):
+        """Execute the confirm action for an input menu."""
+        text = self.get_input_text(MenuId.DECK_DROPDOWN_DRAW_INPUT)
+        if not text.isdigit():
+            return
+        count = int(text)
+        if count <= 0:
+            return
+        if menu_id == MenuId.DECK_DROPDOWN_DRAW_INPUT:
+            self._engine.draw_cards(count)
+        elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
+            to_peek = int(self.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
+            display.peek_mode = True
+            display.peek_cards = Deck(display.engine.board.player_zone.main_deck.peek(to_peek))
+        elif menu_id == MenuId.HOLO_POWER_MENU:
+            self._engine.board.player_zone.move_holo_power_to_archive(count)
+        elif menu_id == MenuId.CHEER_MENU_INPUT:
+            self._engine.board.player_zone.add_cheer_to_life(count)
 
     # ========== Drawing ==========
 

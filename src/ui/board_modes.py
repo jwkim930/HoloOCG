@@ -49,10 +49,6 @@ class BoardModeHandler:
         self._support_attach_card: Optional[Card] = None
         self._support_source: Optional[Deck] = None
 
-        # Main deck peek mode
-        self._peek_mode: bool = False
-        self._peek_cards: Optional[Deck] = None
-
     # ========== Mode State Properties ==========
 
     @property
@@ -104,14 +100,6 @@ class BoardModeHandler:
     def support_attach_card(self) -> Optional[Card]:
         """The support card being attached."""
         return self._support_attach_card
-
-    @property
-    def peek_mode(self) -> bool:
-        return self._peek_mode
-
-    @property
-    def peek_cards(self) -> Deck:
-        return self._peek_cards.copy()
 
     # ========== Mode Enter/Exit Methods ==========
 
@@ -210,16 +198,6 @@ class BoardModeHandler:
         self._support_attach_card = None
         self._support_source = None
 
-    def enter_peek_mode(self, to_peek: Deck):
-        """Enter peek deck mode with the given cards."""
-        self._peek_mode = True
-        self._peek_cards = to_peek
-
-    def exit_peek_mode(self):
-        """Exit peek deck mode."""
-        self._peek_mode = False
-        self._peek_cards = None
-
     # ========== Slot Data Helpers ==========
 
     @staticmethod
@@ -264,12 +242,6 @@ class BoardModeHandler:
                 zone.center = data
             elif slot == "collab":
                 zone.collab = data
-
-    def remove_peek_card(self, card: Card) -> Card | None:
-        """Remove a card from the peek list."""
-        if not self._peek_mode:
-            return None
-        return self._peek_cards.remove(card)
 
     # ========== Mode Action Methods ==========
 
