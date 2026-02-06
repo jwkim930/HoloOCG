@@ -1,6 +1,5 @@
 import json
 import os
-import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Literal, Optional
@@ -9,7 +8,7 @@ import ctypes
 import pygame
 
 from definitions import ROOT_DIR
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
 from src.backend.board import Board, PlayerZone, HolomemSlot, BackHolomemSlot
 from src.backend.engine import GameEngine
 from src.ui.card_info_panel import CardInfoPanel
@@ -46,13 +45,13 @@ class BoardClickResult:
 
     # For card clicks
     card: Optional[Card] = None
-    attached_cheers: list[Card] = field(default_factory=list)
+    attached_cheers: Deck = field(default_factory=Deck)
     back_index: Optional[int] = None  # for back row cards
     resting: bool = False  # for back row cards
     face_up: bool = True  # for holomem slots
 
     # For pile clicks
-    pile: Optional[list[Card]] = None
+    pile: Optional[Deck] = None
     pile_name: Optional[PileType] = None
 
     @property
@@ -121,7 +120,7 @@ class GameDisplay:
         self.selected_card: Optional[Card] = None
         self.selected_card_hidden: bool = False  # True if opponent's face-down card
         self.selected_pile: Optional[PileType] = None  # "main_deck", "cheer_deck", "life", "holo_power"
-        self.selected_pile_cards: Optional[list[Card]] = None  # reference to the selected pile
+        self.selected_pile_cards: Optional[Deck] = None  # reference to the selected pile
         self._show_enlarged_card: bool = False
         self._turn_button_rect: Optional[pygame.Rect] = None
 
@@ -157,7 +156,7 @@ class GameDisplay:
         )
 
         # Board mode handler (consolidated mode handling)
-        self._board_mode_handler = BoardModeHandler(self)
+        self._board_mode_handler = BoardModeHandler(self, self._menu_manager)
 
     def _load_locale(self):
         """Load locale file based on current language."""
@@ -291,7 +290,7 @@ class GameDisplay:
             zy = self.BOARD_HALF_HEIGHT - zy - zh
         return zx, y_base + zy, zw, zh
 
-    def _draw_pile_with_count(self, screen: pygame.Surface, cards: list,
+    def _draw_pile_with_count(self, screen: pygame.Surface, cards: Deck,
                                x: int, y: int, width: int, height: int,
                                face_down: bool = True, is_cheer: bool = False,
                                sideways: bool = False, upsidedown: bool = False):
@@ -307,7 +306,7 @@ class GameDisplay:
                 selected = True
         else:
             # show top card face-up
-            top_card = cards[-1]
+            top_card = cards.peek()[0]
             if sideways and upsidedown:
                 card_img = self._get_card_image(top_card, height, width)
                 if card_img:
@@ -342,8 +341,7 @@ class GameDisplay:
 
         # highlight selected pile/card
         if selected:
-            highlight_rect = pygame.Rect(x - 2, y - 2, width + 4, height + 4)
-            pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
+            draw_card_highlight(screen, x, y, width, height, "selection")
 
         # draw count if more than 1
         if len(cards) > 1:
@@ -409,7 +407,7 @@ class GameDisplay:
                 screen.blit(rest_text, (x + 12, y + 30))
 
         # draw attached cheers as colored circles at bottom of card
-        attached = slot.get("attached_cheers", [])
+        attached = slot.get("attached_cheers", Deck())
         if attached:
             circle_radius = 10
             circle_y = y + height - circle_radius - 4  # 4px from bottom edge
@@ -427,7 +425,7 @@ class GameDisplay:
                 start_x = x + padding + circle_radius
                 spacing = (available_width - 2 * circle_radius) // (num_cheers - 1)
 
-            for i, cheer in enumerate(attached):
+            for i, cheer in enumerate(attached.cards):
                 circle_x = start_x + i * spacing
                 cheer_color = cheer.data.get("color", "white")
                 rgb = self.COLOR_RGB_MAP.get(cheer_color, (180, 180, 180))
@@ -435,7 +433,7 @@ class GameDisplay:
                 pygame.draw.circle(screen, (60, 60, 60), (circle_x, circle_y), circle_radius, 2)
 
         # draw attached supports as small squares at top of card
-        attached_supports = slot.get("attached_supports", [])
+        attached_supports = slot.get("attached_supports", Deck())
         if attached_supports:
             square_size = 14
             square_y = y + 4  # 4px from top edge
@@ -452,7 +450,7 @@ class GameDisplay:
             total_width = num_supports * square_size + (num_supports - 1) * 4
             start_x = x + width // 2 - total_width // 2
 
-            for i, support in enumerate(attached_supports):
+            for i, support in enumerate(attached_supports.cards):
                 square_x = start_x + i * spacing
                 subtype = support.data.get("subtype", "")
                 rgb = support_colors.get(subtype, (150, 150, 150))
@@ -674,7 +672,7 @@ class GameDisplay:
             self._draw_pile_info_panel(screen, panel_x)
             return
 
-        # If card is hidden (opponent's face-down card), show limited info
+        # If card is hidden (opponent's face-down holomem), show limited info
         if self.selected_card_hidden:
             y_offset = 10
             # Draw card back image
@@ -729,7 +727,7 @@ class GameDisplay:
             spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
 
         # draw each card
-        for i, card in enumerate(self.engine.player.hand):
+        for i, card in enumerate(self.engine.player.hand.cards):
             card_x = start_x + i * spacing
             card_y = hand_y + self.HAND_PADDING
 
@@ -812,7 +810,7 @@ class GameDisplay:
 
         # draw cards and save rects
         self._peek_card_rects = []
-        for i, card in enumerate(board_modes.peek_cards):
+        for i, card in enumerate(board_modes.peek_cards.cards):
             card_img = self._get_card_image(card, enlarged_width, enlarged_height)
             card_x = (i + 1) * padding + i * enlarged_width
             card_y = (self.height - enlarged_height) // 2
@@ -883,7 +881,7 @@ class GameDisplay:
     def _archive_card_to_stage(self, card: Card):
         """Move a card from archive to the stage, entering the appropriate mode."""
         zone = self.engine.board.player_zone
-        if card not in zone.archive:
+        if card not in zone.archive.cards:
             return
         if card.card_type == "cheer":
             self._board_mode_handler.enter_cheer_mode(card=card, source=zone.archive)
@@ -894,7 +892,7 @@ class GameDisplay:
                     card, source=zone.archive)
             else:
                 zone.archive.remove(card)
-                zone.support_in_effect.append(card)
+                zone.support_in_effect.add_to_top([card])
         elif card.card_type == "holomem":
             self._board_mode_handler.enter_placement_mode(
                 face_up=True, card=card, source=zone.archive, allow_any_level=True)
@@ -907,7 +905,7 @@ class GameDisplay:
         slot_data = self._board_mode_handler.get_slot_data(slot, zone, back_index=back_index)
         has_stack = False
         if slot_data:
-            has_stack = len(slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])) > 0
+            has_stack = len(slot_data.get("stacked_cards", Deck())) + len(slot_data.get("attached_supports", Deck())) > 0
         self._menu_manager.open_board_menu(pos, slot, zone, back_index, has_stack)
 
     def _open_stack_menu(self):
@@ -918,15 +916,14 @@ class GameDisplay:
         slot_data = self._board_mode_handler.get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return
-        stacked = slot_data.get("stacked_cards", []) + slot_data.get("attached_supports", [])
+        stacked = slot_data.get("stacked_cards", Deck()).copy()
+        stacked.add_to_top(slot_data.get("attached_supports", Deck()))
         if stacked:
             self._menu_manager.open_stack_menu(stacked)
 
     def enter_move_mode(self):
         """Enter move mode with the selected slot."""
-        context = self._menu_manager.get_context(MenuId.BOARD_MENU)
-        if context:
-            self._board_mode_handler.enter_move_mode(context.slot_name, context.zone, context.back_index)
+        self._board_mode_handler.enter_move_mode()
         self._menu_manager.close_group(MenuId.BOARD_MENU)
 
     def enter_cheer_mode(self):
@@ -988,7 +985,7 @@ class GameDisplay:
             self.engine.draw_cards(count)
         elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
             self._board_mode_handler.enter_peek_mode(
-                self.engine.board.player_zone.main_deck[:count]
+                Deck(self.engine.board.player_zone.main_deck.peek(count))
             )
         elif menu_id == MenuId.HOLO_POWER_MENU:
             self.engine.board.player_zone.move_holo_power_to_archive(count)
@@ -1181,12 +1178,11 @@ class GameDisplay:
                     self.selected_card_hidden = False
                     self.selected_pile = None
                     self.selected_pile_cards = None
-
                 return
             elif result.startswith("card:"):
                 # open context menu for peek card
                 i = int(result.split(':')[1])
-                self._menu_manager.open_peek_deck_menu((x, y), self._board_mode_handler.peek_cards[i])
+                self._menu_manager.open_peek_deck_menu((x, y), self._board_mode_handler.peek_cards.cards[i])
                 return
             elif result == "ignore":
                 # do nothing (let code below handle click)
@@ -1205,8 +1201,8 @@ class GameDisplay:
                 self.selected_pile_cards = None
             elif result == "to_hand":
                 card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
-                self.engine.board.player_zone.remove_from_main(card)
-                self.engine.player.hand.append(card)
+                self.engine.board.player_zone.main_deck.remove(card)
+                self.engine.player.hand.add_to_top([card])
                 self._board_mode_handler.remove_peek_card(card)
                 # remove from info panel
                 self.selected_card = None
@@ -1215,8 +1211,8 @@ class GameDisplay:
                 self.selected_pile_cards = None
             elif result == "to_archive":
                 card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
-                self.engine.board.player_zone.remove_from_main(card)
-                self.engine.board.player_zone.archive.append(card)
+                self.engine.board.player_zone.main_deck.remove(card)
+                self.engine.board.player_zone.archive.add_to_top([card])
                 self._board_mode_handler.remove_peek_card(card)
                 # remove from info panel
                 self.selected_card = None
@@ -1239,7 +1235,7 @@ class GameDisplay:
             elif result == "draw_n":
                 self._menu_manager.open_deck_draw_n_input()
             elif result == "shuffle":
-                random.shuffle(self.engine.board.player_zone.main_deck)
+                self.engine.board.player_zone.main_deck.shuffle()
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "to_holo_power":
                 self.engine.board.player_zone.move_deck_to_holo_power()
@@ -1249,7 +1245,7 @@ class GameDisplay:
             elif result == "peek_deck_confirm":
                 to_peek = int(self._menu_manager.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
                 self._board_mode_handler.enter_peek_mode(
-                    self.engine.board.player_zone.main_deck[:to_peek]
+                    Deck(self.engine.board.player_zone.main_deck.peek(to_peek))
                 )
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             return
@@ -1290,7 +1286,7 @@ class GameDisplay:
                 if card:
                     self.selected_card = card
                     self.selected_card_hidden = False
-                    self._menu_manager.close(MenuId.STACK_MENU)
+                    self._menu_manager.close_group(MenuId.BOARD_MENU)
             return
 
         # handle support menu clicks
@@ -1412,7 +1408,7 @@ class GameDisplay:
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "to_holomem":
                 life_pile = self._menu_manager.get_context(MenuId.LIFE_MENU).cards
-                card = life_pile.pop()
+                card = life_pile.draw()[0]
                 self._board_mode_handler.enter_cheer_mode(card, life_pile)
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "to_deck":
@@ -1492,7 +1488,7 @@ class GameDisplay:
                                 self._menu_manager.open_support_menu((menu_x, menu_y), pile, is_opp)
                                 return
                             # First click - show top card
-                            self.selected_card = pile[-1]
+                            self.selected_card = pile.peek()[0]
                             self.selected_card_hidden = False
                             self.selected_pile = "support_in_effect"
                             self.selected_pile_cards = pile
@@ -1516,7 +1512,7 @@ class GameDisplay:
                                     (menu_x, menu_y), pile, is_opp)
                                 return
                             # First click - show top card
-                            self.selected_card = pile[-1]
+                            self.selected_card = pile.peek()[0]
                             self.selected_card_hidden = False
                             self.selected_pile = "archive"
                             self.selected_pile_cards = pile
@@ -1568,7 +1564,7 @@ class GameDisplay:
             card_rect = pygame.Rect(card_x, card_y, card_width, card_height)
 
             if card_rect.collidepoint(x, y):
-                clicked_card = self.engine.player.hand[i]
+                clicked_card = self.engine.player.hand.cards[i]
                 # If clicking on already selected card, open context menu
                 if clicked_card is self.selected_card:
                     # Calculate menu height based on card type
@@ -1619,10 +1615,10 @@ class GameDisplay:
         self.engine.opponent.hand.clear()
 
         # Load decks (expand entries by count, creating copies for each)
-        self.engine.board.player_zone.main_deck = [e.card.copy() for e in player_deck.main for _ in range(e.count)]
-        self.engine.board.player_zone.cheer_deck = [e.card.copy() for e in player_deck.cheer for _ in range(e.count)]
-        self.engine.board.opponent_zone.main_deck = [e.card.copy() for e in opponent_deck.main for _ in range(e.count)]
-        self.engine.board.opponent_zone.cheer_deck = [e.card.copy() for e in opponent_deck.cheer for _ in range(e.count)]
+        self.engine.board.player_zone.main_deck = Deck([e.card.copy() for e in player_deck.main for _ in range(e.count)])
+        self.engine.board.player_zone.cheer_deck = Deck([e.card.copy() for e in player_deck.cheer for _ in range(e.count)])
+        self.engine.board.opponent_zone.main_deck = Deck([e.card.copy() for e in opponent_deck.main for _ in range(e.count)])
+        self.engine.board.opponent_zone.cheer_deck = Deck([e.card.copy() for e in opponent_deck.cheer for _ in range(e.count)])
 
         # Place oshi cards on the board
         if player_deck.oshi:
@@ -1631,10 +1627,10 @@ class GameDisplay:
             self.engine.board.opponent_zone.oshi = opponent_deck.oshi.card
 
         # Shuffle all decks
-        random.shuffle(self.engine.board.player_zone.main_deck)
-        random.shuffle(self.engine.board.player_zone.cheer_deck)
-        random.shuffle(self.engine.board.opponent_zone.main_deck)
-        random.shuffle(self.engine.board.opponent_zone.cheer_deck)
+        self.engine.board.player_zone.main_deck.shuffle()
+        self.engine.board.player_zone.cheer_deck.shuffle()
+        self.engine.board.opponent_zone.main_deck.shuffle()
+        self.engine.board.opponent_zone.cheer_deck.shuffle()
 
         # Clear selection state
         self.selected_card = None

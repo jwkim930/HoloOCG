@@ -1,4 +1,4 @@
-from src.backend.cards import Card
+from src.backend.cards import Deck
 
 
 class Player:
@@ -10,4 +10,4 @@ class Player:
             raise ValueError("invalid language: " + lang)
         self.name = name
         self.lang = lang
-        self.hand: list[Card] = []
+        self.hand: Deck = Deck()

@@ -97,7 +97,8 @@ class DeckSelector:
             if f.endswith(".json")
         ])
 
-    def _browse_deck(self) -> tuple[Optional[DeckBuild], str]:
+    @staticmethod
+    def _browse_deck() -> tuple[Optional[DeckBuild], str]:
         """Open file dialog and load a deck. Returns (deck, filename)."""
         root = tk.Tk()
         root.withdraw()
@@ -121,7 +122,8 @@ class DeckSelector:
                 return None, ""
         return None, ""
 
-    def _load_deck_from_list(self, filename: str) -> tuple[Optional[DeckBuild], str]:
+    @staticmethod
+    def _load_deck_from_list(filename: str) -> tuple[Optional[DeckBuild], str]:
         """Load a deck from the deck directory."""
         filepath = os.path.join(ROOT_DIR, "data", "decks", filename)
         try:

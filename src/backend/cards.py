@@ -1,6 +1,7 @@
 import os
 import json
 import random
+from typing import Self
 
 from definitions import ROOT_DIR
 
@@ -71,11 +72,19 @@ class Deck:
     """A deck of cards that can be shuffled and drawn from."""
 
     def __init__(self, cards: list[Card] | None = None):
-        self.cards: list[Card] = cards if cards is not None else []
+        self._cards: list[Card] = cards if cards is not None else []
+
+    @property
+    def cards(self) -> list[Card]:
+        return list(self._cards)
+
+    def copy(self) -> Self:
+        """Return a shallow copy of this deck."""
+        return self.__class__(self.cards)
 
     def shuffle(self) -> None:
         """Randomize the order of cards in the deck."""
-        random.shuffle(self.cards)
+        random.shuffle(self._cards)
 
     def draw(self, n: int = 1) -> list[Card]:
         """
@@ -86,17 +95,21 @@ class Deck:
         """
         drawn = []
         for _ in range(n):
-            if self.cards:
-                drawn.append(self.cards.pop(0))
+            if self._cards:
+                drawn.append(self._cards.pop(0))
         return drawn
 
-    def add_to_top(self, cards: list[Card]) -> None:
+    def add_to_top(self, cards: list[Card] | Self) -> None:
         """Add cards to the top of the deck."""
-        self.cards = cards + self.cards
+        if isinstance(cards, self.__class__):
+            cards = cards._cards
+        self._cards = cards + self._cards
 
-    def add_to_bottom(self, cards: list[Card]) -> None:
+    def add_to_bottom(self, cards: list[Card] | Self) -> None:
         """Add cards to the bottom of the deck."""
-        self.cards.extend(cards)
+        if isinstance(cards, self.__class__):
+            cards = cards._cards
+        self._cards.extend(cards)
 
     def peek(self, n: int = 1) -> list[Card]:
         """
@@ -105,7 +118,20 @@ class Deck:
         :param n: Number of cards to peek.
         :return: List of cards (may be fewer if deck has less).
         """
-        return self.cards[:n]
+        return self._cards[:n]
+
+    def remove(self, card: Card) -> Card | None:
+        """Remove a card from the deck, and return the removed card (or None if not found)."""
+        for i, c in enumerate(self._cards):
+            if c is card:
+                return self._cards.pop(i)
+        return None
+
+    def clear(self) -> list[Card]:
+        """Remove all cards from the deck and return the content."""
+        to_return = list(self._cards)
+        self._cards.clear()
+        return to_return
 
     def __len__(self) -> int:
-        return len(self.cards)
+        return len(self._cards)

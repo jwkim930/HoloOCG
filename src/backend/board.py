@@ -1,17 +1,16 @@
-import random
 from dataclasses import dataclass, field
 from typing import TypedDict
 
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
 
 
 class HolomemSlot(TypedDict):
     """A slot on the field containing a holomem and attached cheers/supports."""
     card: Card
-    attached_cheers: list[Card]
-    attached_supports: list[Card]  # tool, mascot, fan cards
+    attached_cheers: Deck
+    attached_supports: Deck  # tool, mascot, fan cards
     face_up: bool
-    stacked_cards: list[Card]
+    stacked_cards: Deck
 
 
 class BackHolomemSlot(HolomemSlot):
@@ -38,12 +37,12 @@ class PlayerZone:
     _back: list[BackHolomemSlot] = field(default_factory=list)
 
     # card piles
-    main_deck: list[Card] = field(default_factory=list)
-    cheer_deck: list[Card] = field(default_factory=list)
-    archive: list[Card] = field(default_factory=list)
-    life: list[Card] = field(default_factory=list)
-    holo_power: list[Card] = field(default_factory=list)
-    support_in_effect: list[Card] = field(default_factory=list)
+    main_deck: Deck = field(default_factory=Deck)
+    cheer_deck: Deck = field(default_factory=Deck)
+    archive: Deck = field(default_factory=Deck)
+    life: Deck = field(default_factory=Deck)
+    holo_power: Deck = field(default_factory=Deck)
+    support_in_effect: Deck = field(default_factory=Deck)
 
     @property
     def oshi(self) -> Card | None:
@@ -70,7 +69,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in center, got {value.card_type}")
-            self._center = HolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[])
+            self._center = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck())
 
     @property
     def collab(self) -> HolomemSlot | None:
@@ -87,12 +86,21 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in collab, got {value.card_type}")
-            self._collab = HolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[])
+            self._collab = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck())
 
     @property
     def back(self) -> list[BackHolomemSlot]:
         """Return the back row slots. Use add_to_back/remove_from_back to modify."""
         return list(self._back)
+
+    def count_holomems(self):
+        """Return the total number of holomems on this zone (not including Oshi)"""
+        holomem_count = len(self._back)
+        if self.center is not None:
+            holomem_count += 1
+        if self.collab is not None:
+            holomem_count += 1
+        return holomem_count
 
     def add_to_back(self, value: Card | BackHolomemSlot, resting: bool = False) -> int:
         """
@@ -106,17 +114,12 @@ class PlayerZone:
         if isinstance(value, Card):
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in back row, got {value.card_type}")
-            value = BackHolomemSlot(card=value, attached_cheers=[], attached_supports=[], face_up=True, stacked_cards=[], resting=resting)
+            value = BackHolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck(), resting=resting)
         if isinstance(value, dict) and "resting" in value.keys():
             if "resting" in value.keys():
                 # it's BackHolomemSlot
                 # there can be up to 6 holomems on the field
-                holomem_count = len(self._back)
-                if self.center is not None:
-                    holomem_count += 1
-                if self.collab is not None:
-                    holomem_count += 1
-                if holomem_count >= 6:
+                if self.count_holomems() >= 6:
                     return -1
                 self._back.append(value)
         else:
@@ -137,17 +140,11 @@ class PlayerZone:
                 return self._back.pop(i)
         return None
 
-    def remove_from_main(self, card: Card) -> Card | None:
-        for i, c in enumerate(self.main_deck):
-            if c is card:
-                return self.main_deck.pop(i)
-        return None
-
     def pop_from_back(self, back_index: int) -> BackHolomemSlot | None:
         """
         Remove a holomem from the back row by index.
 
-        Note: Remaining cards will shift to fill teh gap (indiecs change).
+        Note: Remaining cards will shift to fill teh gap (indices change).
 
         :param back_index: The index of the card to remove.
         :return: The removed slot, or None if not found.
@@ -173,15 +170,17 @@ class PlayerZone:
         """Attach a cheer card to a holomem."""
         if card.card_type != "cheer":
             raise ValueError(f"only cheer cards can be attached, got {card.card_type}")
-        slot["attached_cheers"].append(card)
+        if "attached_cheers" not in slot:
+            slot["attached_cheers"] = Deck()
+        slot["attached_cheers"].add_to_bottom([card])
 
     def add_cheer_to_life(self, count: int):
         """Add the top [count] cheer cards to the life pile."""
         if not self.cheer_deck:
             return
         for _ in range(count):
-            cheer = self.cheer_deck.pop()
-            self.life.append(cheer)
+            cheer = self.cheer_deck.draw()
+            self.life.add_to_top(cheer)
 
     @staticmethod
     def can_attach_support(slot: HolomemSlot | BackHolomemSlot, card: Card) -> bool:
@@ -204,7 +203,7 @@ class PlayerZone:
         if subtype == "fan":
             return True  # unlimited fans
         # Check if already has a tool or mascot
-        for attached_card in attached:
+        for attached_card in attached.cards:
             if attached_card.data.get("subtype", "") == subtype:
                 return False
         return True
@@ -220,8 +219,8 @@ class PlayerZone:
             return False
         # Ensure the field exists (for backward compatibility)
         if "attached_supports" not in slot:
-            slot["attached_supports"] = []
-        slot["attached_supports"].append(card)
+            slot["attached_supports"] = Deck()
+        slot["attached_supports"].add_to_top([card])
         return True
 
     # ========== Pile Operations ==========
@@ -233,7 +232,7 @@ class PlayerZone:
         """
         if not self.main_deck:
             return False
-        self.holo_power.append(self.main_deck.pop(0))
+        self.holo_power.add_to_top(self.main_deck.draw())
         return True
 
     def move_holo_power_to_archive(self, count: int = 1) -> int:
@@ -245,7 +244,7 @@ class PlayerZone:
         moved = 0
         for _ in range(count):
             if self.holo_power:
-                self.archive.append(self.holo_power.pop())
+                self.archive.add_to_top(self.holo_power.draw())
                 moved += 1
         return moved
 
@@ -255,9 +254,9 @@ class PlayerZone:
         :param card: The card to archive.
         :return: True if the card was found and archived, False otherwise.
         """
-        if card in self.support_in_effect:
-            self.support_in_effect.remove(card)
-            self.archive.append(card)
+        removed = self.support_in_effect.remove(card)
+        if removed is not None:
+            self.archive.add_to_top([removed])
             return True
         return False
 
@@ -269,16 +268,13 @@ class PlayerZone:
         :param slot_data: The slot data to archive.
         """
         # Archive stacked cards
-        for stacked in slot_data.get("stacked_cards", []):
-            self.archive.append(stacked)
+        self.archive.add_to_top(slot_data.get("stacked_cards", Deck()))
         # Archive attached cheers
-        for cheer in slot_data.get("attached_cheers", []):
-            self.archive.append(cheer)
+        self.archive.add_to_top(slot_data.get("attached_cheers", Deck()))
         # Archive attached supports
-        for support in slot_data.get("attached_supports", []):
-            self.archive.append(support)
+        self.archive.add_to_top(slot_data.get("attached_supports", Deck()))
         # Archive main card
-        self.archive.append(slot_data["card"])
+        self.archive.add_to_top([slot_data["card"]])
 
     def send_archive_to_deck(self, card: Card):
         """Move a card from archive to the appropriate deck and shuffle.
@@ -287,19 +283,19 @@ class PlayerZone:
 
         :param card: The card to move from archive.
         """
-        if card in self.archive:
-            self.archive.remove(card)
-            if card.card_type == "cheer":
-                self.cheer_deck.append(card)
-            else:
-                self.main_deck.append(card)
+        removed = self.archive.remove(card)
+        if removed is None:
+            return
+        elif removed.card_type == "cheer":
+            self.cheer_deck.add_to_top([removed])
+        else:
+            self.main_deck.add_to_top([removed])
 
     def send_life_to_deck(self):
         """Move a cheer from LIFE to cheer deck (mostly for reverting during setup)."""
         if not self.life:
             return
-        cheer = self.life.pop()
-        self.cheer_deck.append(cheer)
+        self.cheer_deck.add_to_top(self.life.draw())
 
 
 @dataclass

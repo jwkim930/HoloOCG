@@ -47,7 +47,7 @@ class DeckBuild:
             errors.append(f"Main deck has {self.main_count()}/50 cards")
         if self.cheer_count() != 20:
             errors.append(f"Cheer deck has {self.cheer_count()}/20 cards")
-        return (len(errors) == 0, errors)
+        return len(errors) == 0, errors
 
     def get_main_card_count(self, card_id: str) -> int:
         """Get count of a specific card in main deck."""

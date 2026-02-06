@@ -6,7 +6,7 @@ from typing import Callable, Optional, Any
 import pygame
 
 from src.backend.board import PlayerZone
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
 from src.ui.display_util import render_text_fit
 
 
@@ -55,7 +55,7 @@ class MenuConfig:
 class ContextData:
     """Context data that may be needed for context menu."""
     card: Optional[Card] = None
-    cards: list[Card] = field(default_factory=list)
+    cards: Deck = field(default_factory=Deck)
     slot_name: Optional[str] = None
     zone: Optional[PlayerZone] = None
     back_index: Optional[int] = None
@@ -90,7 +90,7 @@ class ContextMenu:
         self._button_rects: dict[str, pygame.Rect] = {}
         self.context: Optional[ContextData] = None
 
-        # For menus with text input (deck dropdown, holo power)
+        # For menus with text input (e.g. deck dropdown, holo power)
         self._has_input = False
         self._input_active = False
         self._input_text = ""
@@ -98,7 +98,7 @@ class ContextMenu:
         self._input_label_key: str = ""
         self._confirm_rect: Optional[pygame.Rect] = None
 
-        # For menus with submenus (support menu)
+        # For menus with submenus (e.g. support menu)
         self._submenu: Optional['ContextMenu'] = None
 
     def open(self, pos: tuple[int, int], buttons: list[MenuButton],

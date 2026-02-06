@@ -4,7 +4,7 @@ from typing import Any, Callable, Optional
 import pygame
 
 from src.backend.board import PlayerZone
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
 from src.ui.context_menu import (
     ContextMenu, MenuButton, MenuConfig, DynamicListMenu, ContextData, MenuId
 )
@@ -266,7 +266,7 @@ class MenuManager:
         self._menus[MenuId.BOARD_MENU].open(
             pos, buttons, context=ContextData(slot_name=slot, zone=zone, back_index=back_index))
 
-    def open_stack_menu(self, stacked_cards: list[Card]):
+    def open_stack_menu(self, stacked_cards: Deck):
         """Open the stack submenu showing stacked cards."""
         if not stacked_cards:
             return
@@ -274,13 +274,13 @@ class MenuManager:
         pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
         menu = self._menus[MenuId.STACK_MENU]
         if isinstance(menu, DynamicListMenu):
-            menu.open_with_items(pos, stacked_cards)
+            menu.open_with_items(pos, stacked_cards.cards)
 
-    def open_support_menu(self, pos: tuple[int, int], cards: list[Card], is_opponent: bool = False):
+    def open_support_menu(self, pos: tuple[int, int], cards: Deck, is_opponent: bool = False):
         """Open the support in effect menu."""
         has_attachable = any(
             card.data.get("subtype", "") in ("tool", "mascot", "fan")
-            for card in cards
+            for card in cards.cards
         )
 
         buttons = [
@@ -292,14 +292,14 @@ class MenuManager:
             buttons.append(MenuButton("to_archive", "to_archive", (100, 80, 80), (130, 110, 110)))
 
         self._menus[MenuId.SUPPORT_MENU].open(
-            pos, buttons, context=ContextData(cards=list(cards), is_opponent=is_opponent))
+            pos, buttons, context=ContextData(cards=cards.copy(), is_opponent=is_opponent))
 
     def open_support_submenu(self, action: str):
         """Open the support submenu for card selection."""
         context = self._menus[MenuId.SUPPORT_MENU].context
         if not context:
             return
-        cards = context.cards
+        cards = context.cards.cards
         if action == "attach":
             cards = [c for c in cards if c.data.get("subtype", "") in ("tool", "mascot", "fan")]
 
@@ -341,7 +341,7 @@ class MenuManager:
         """Open the holo power context menu with input."""
         self._menus[MenuId.HOLO_POWER_MENU].open_with_input(pos, "power_archive")
 
-    def open_archive_menu(self, pos: tuple[int, int], cards: list[Card], is_opponent: bool = False):
+    def open_archive_menu(self, pos: tuple[int, int], cards: Deck, is_opponent: bool = False):
         """Open the archive context menu."""
         buttons = [
             MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
@@ -353,7 +353,7 @@ class MenuManager:
                 MenuButton("to_stage", "to_stage", (90, 70, 100), (120, 100, 130)),
             ]
         self._menus[MenuId.ARCHIVE_MENU].open(
-            pos, buttons, context=ContextData(cards=list(cards), is_opponent=is_opponent))
+            pos, buttons, context=ContextData(cards=cards.copy(), is_opponent=is_opponent))
 
     def open_archive_submenu(self, action: str):
         """Open the archive submenu for card selection."""
@@ -362,7 +362,7 @@ class MenuManager:
             return
         cards = context.cards
         if action == "to_hand":
-            cards = [c for c in cards if c.card_type != "cheer"]
+            cards = [c for c in cards.cards if c.card_type != "cheer"]
 
         if action == "to_deck":
             bg_color = (70, 70, 90)
@@ -382,11 +382,11 @@ class MenuManager:
 
         menu = self._menus[MenuId.ARCHIVE_SUBMENU]
         if isinstance(menu, DynamicListMenu):
-            menu.open_with_items(pos, cards, context=ContextData(
+            menu.open_with_items(pos, cards.cards, context=ContextData(
                 action=action, item_bg_color=bg_color, item_border_color=border_color
             ))
 
-    def open_life_menu(self, pos: tuple[int, int], life_pile: list[Card]):
+    def open_life_menu(self, pos: tuple[int, int], life_pile: Deck):
         """Open the life context menu."""
         buttons = [
             MenuButton("view_top", "view_top", (80, 100, 100), (110, 130, 130)),

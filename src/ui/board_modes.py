@@ -7,7 +7,8 @@ if TYPE_CHECKING:
     from src.ui.display import GameDisplay
 
 from src.backend.board import PlayerZone, HolomemSlot, BackHolomemSlot
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
+from src.ui.menu_manager import MenuManager, MenuId
 
 
 class BoardModeHandler:
@@ -17,14 +18,15 @@ class BoardModeHandler:
     Consolidates slot detection logic and mode state management.
     """
 
-    def __init__(self, display: 'GameDisplay'):
-        self.display = display
+    def __init__(self, display: 'GameDisplay', menu_manager: MenuManager):
+        self._display = display
+        self._menu_manager = menu_manager
 
         # Placement mode state
         self._placement_mode: bool = False
         self._placement_face_up: bool = True
         self._placement_card: Optional[Card] = None
-        self._placement_source: Optional[list] = None
+        self._placement_source: Optional[Deck] = None
         self._placement_allow_any_level: bool = False
 
         # Bloom mode state
@@ -40,16 +42,16 @@ class BoardModeHandler:
         # Cheer mode state
         self._cheer_mode: bool = False
         self._cheer_card: Optional[Card] = None
-        self._cheer_source: Optional[list] = None
+        self._cheer_source: Optional[Deck] = None
 
         # Support attach mode state
         self._support_attach_mode: bool = False
         self._support_attach_card: Optional[Card] = None
-        self._support_source: Optional[list] = None
+        self._support_source: Optional[Deck] = None
 
         # Main deck peek mode
         self._peek_mode: bool = False
-        self._peek_cards: Optional[list[Card]] = None
+        self._peek_cards: Optional[Deck] = None
 
     # ========== Mode State Properties ==========
 
@@ -108,13 +110,13 @@ class BoardModeHandler:
         return self._peek_mode
 
     @property
-    def peek_cards(self) -> list[Card]:
-        return list(self._peek_cards)
+    def peek_cards(self) -> Deck:
+        return self._peek_cards.copy()
 
     # ========== Mode Enter/Exit Methods ==========
 
     def enter_placement_mode(self, face_up: bool, card: Card,
-                             source: list = None, allow_any_level: bool = False):
+                             source: Deck = None, allow_any_level: bool = False):
         """Enter placement mode with the given card.
 
         Args:
@@ -146,12 +148,14 @@ class BoardModeHandler:
         self._bloom_mode = False
         self._bloom_card = None
 
-    def enter_move_mode(self, slot: str, zone: PlayerZone, back_index: Optional[int] = None):
+    def enter_move_mode(self):
         """Enter move mode with the given source slot."""
-        self._move_mode = True
-        self._move_source_slot = slot
-        self._move_source_zone = zone
-        self._move_source_back_index = back_index
+        context = self._menu_manager.get_context(MenuId.BOARD_MENU)
+        if context:
+            self._move_mode = True
+            self._move_source_slot = context.slot_name
+            self._move_source_zone = context.zone
+            self._move_source_back_index = context.back_index
 
     def exit_move_mode(self):
         """Exit move mode."""
@@ -160,7 +164,7 @@ class BoardModeHandler:
         self._move_source_zone = None
         self._move_source_back_index = None
 
-    def enter_cheer_mode(self, card: Card = None, source: list = None):
+    def enter_cheer_mode(self, card: Card = None, source: Deck = None):
         """Enter cheer attachment mode.
 
         Args:
@@ -168,28 +172,28 @@ class BoardModeHandler:
             source: The list the card resides in (removed on attach).
                     If None and card is None, defaults to cheer deck.
         """
-        zone = self.display.engine.board.player_zone
+        zone = self._display.engine.board.player_zone
         if card is not None:
             self._cheer_card = card
             self._cheer_source = source
         else:
             if not zone.cheer_deck:
                 return
-            self._cheer_card = zone.cheer_deck.pop()
+            self._cheer_card = zone.cheer_deck.draw()[0]
             self._cheer_source = zone.cheer_deck
         self._cheer_mode = True
 
     def exit_cheer_mode(self):
         """Exit cheer attachment mode, returning card to source if cancelled."""
         if self._cheer_card and self._cheer_source is not None:
-            # Only return if card was removed from source (e.g. popped from cheer deck)
-            if self._cheer_card not in self._cheer_source:
-                self._cheer_source.append(self._cheer_card)
+            # Only return if card was removed from source (e.g. drawn from cheer deck)
+            if self._cheer_card not in self._cheer_source.cards:
+                self._cheer_source.add_to_top([self._cheer_card])
         self._cheer_mode = False
         self._cheer_card = None
         self._cheer_source = None
 
-    def enter_support_attach_mode(self, card: Card, source: list = None):
+    def enter_support_attach_mode(self, card: Card, source: Deck = None):
         """Enter support attachment mode with the given card.
 
         Args:
@@ -206,7 +210,7 @@ class BoardModeHandler:
         self._support_attach_card = None
         self._support_source = None
 
-    def enter_peek_mode(self, to_peek: list[Card]):
+    def enter_peek_mode(self, to_peek: Deck):
         """Enter peek deck mode with the given cards."""
         self._peek_mode = True
         self._peek_cards = to_peek
@@ -217,6 +221,17 @@ class BoardModeHandler:
         self._peek_cards = None
 
     # ========== Slot Data Helpers ==========
+
+    @staticmethod
+    def find_slot_name(slot: HolomemSlot, zone: PlayerZone) -> str | None:
+        """Get the name of the slot, back is just called 'back' with no index."""
+        if slot is zone.center:
+            return "center"
+        elif slot is zone.collab:
+            return "collab"
+        elif slot in zone.back:
+            return "back"
+        return None
 
     @staticmethod
     def get_slot_data(slot: str, zone: PlayerZone,
@@ -254,11 +269,7 @@ class BoardModeHandler:
         """Remove a card from the peek list."""
         if not self._peek_mode:
             return None
-
-        for i, c in enumerate(self._peek_cards):
-            if c is card:
-                return self._peek_cards.pop(i)
-        return None
+        return self._peek_cards.remove(card)
 
     # ========== Mode Action Methods ==========
 
@@ -287,7 +298,7 @@ class BoardModeHandler:
 
         return False
 
-    def perform_bloom(self, slot: HolomemSlot, zone: PlayerZone) -> bool:
+    def perform_bloom(self, slot: HolomemSlot) -> bool:
         """Perform bloom on the given slot. Returns True if successful."""
         if self._bloom_card is None:
             return False
@@ -297,35 +308,43 @@ class BoardModeHandler:
 
         # Stack the old card under the new one
         old_card = slot["card"]
-        stacked = slot.get("stacked_cards", [])
-        stacked.append(old_card)
+        slot.get("stacked_cards", Deck()).add_to_bottom([old_card])
 
-        # Replace with new card, inheriting cheers and stacked cards
+        # Replace with new card
         slot["card"] = self._bloom_card
-        slot["stacked_cards"] = stacked
-        slot["face_up"] = True  # Bloomed card is always face-up
 
         # Remove bloom card from hand
-        self.display.engine.player.hand.remove(self._bloom_card)
+        self._display.engine.player.hand.remove(self._bloom_card)
         self.exit_bloom_mode()
-        self.display.selected_card = None
+        self._display.selected_card = None
         return True
+
+    def can_move_onto(self, dest_slot: str) -> bool:
+        """Check if the source holomem card can move onto the given slot. """
+        if not self._move_source_slot or not self._move_source_zone:
+            return False
+
+        source_data = self.get_slot_data(self._move_source_slot, self._move_source_zone, back_index=self._move_source_back_index)
+
+        if not source_data:
+            return False   # can't move from nothing
+
+        if dest_slot == self._move_source_slot:
+            return False   # can't move onto itself
+
+        if dest_slot != "back":
+            dest_data = self.get_slot_data(dest_slot, self._move_source_zone)
+            return dest_data is None
+
+        return True   # moving to back is always possible
 
     def perform_move(self, dest_slot: str) -> bool:
         """Move card from source slot to destination. Returns True if successful."""
-        if not self._move_source_slot or not self._move_source_zone:
+        if not self.can_move_onto(dest_slot):
             return False
 
         source_data = self.get_slot_data(self._move_source_slot, self._move_source_zone,
                                          back_index=self._move_source_back_index)
-        if not source_data:
-            return False
-
-        # Check destination is empty (unless moving to back, which just appends)
-        if dest_slot != "back":
-            dest_data = self.get_slot_data(dest_slot, self._move_source_zone)
-            if dest_data is not None:
-                return False
 
         # Remove from source
         self.set_slot_data(self._move_source_slot, self._move_source_zone, None,
@@ -335,7 +354,7 @@ class BoardModeHandler:
         self.set_slot_data(dest_slot, self._move_source_zone, source_data)
 
         self.exit_move_mode()
-        self.display.selected_card = None
+        self._display.selected_card = None
         return True
 
     def attach_cheer_to_slot(self, slot_data: HolomemSlot) -> bool:
@@ -343,11 +362,9 @@ class BoardModeHandler:
         if not self._cheer_card or not slot_data:
             return False
         # Remove from source if still there (e.g. archive)
-        if self._cheer_source is not None and self._cheer_card in self._cheer_source:
+        if self._cheer_source is not None:
             self._cheer_source.remove(self._cheer_card)
-        if "attached_cheers" not in slot_data:
-            slot_data["attached_cheers"] = []
-        slot_data["attached_cheers"].append(self._cheer_card)
+        PlayerZone.attach_cheer(slot_data, self._cheer_card)
         self._cheer_card = None
         self._cheer_source = None
         self._cheer_mode = False
@@ -363,31 +380,33 @@ class BoardModeHandler:
 
         # Remove from source pile and attach to holomem
         card = self._support_attach_card
-        if self._support_source is not None and card in self._support_source:
-            self._support_source.remove(card)
-            PlayerZone.attach_support(slot, card)
+        if self._support_source is not None:
+            removed = self._support_source.remove(card)
+            if removed is None:
+                return False
+            PlayerZone.attach_support(slot, removed)
             self.exit_support_attach_mode()
-            self.display.selected_card = None
-            self.display.selected_pile = None
-            self.display.selected_pile_cards = None
+            self._display.selected_card = None
+            self._display.selected_pile = None
+            self._display.selected_pile_cards = None
             return True
         return False
 
     def view_cheer_top(self):
         """View the top card of the cheer deck in the info panel."""
-        zone = self.display.engine.board.player_zone
+        zone = self._display.engine.board.player_zone
         if not zone.cheer_deck:
             return
-        self.display.selected_card = zone.cheer_deck[-1]
-        self.display.selected_card_hidden = False
+        self._display.selected_card = zone.cheer_deck.peek()[0]
+        self._display.selected_card_hidden = False
 
     def view_life_top(self):
         """View the top card of the LIFE pile in the info panel"""
-        zone = self.display.engine.board.player_zone
+        zone = self._display.engine.board.player_zone
         if not zone.life:
             return
-        self.display.selected_card = zone.life[-1]
-        self.display.selected_card_hidden = False
+        self._display.selected_card = zone.life.peek()[0]
+        self._display.selected_card_hidden = False
 
     def place_card_on_zone(self, slot: str, zone: PlayerZone) -> bool:
         """Place a card from placement mode onto the board."""
@@ -403,8 +422,8 @@ class BoardModeHandler:
 
         # Create slot data
         slot_data = BackHolomemSlot(
-            card=card, attached_cheers=[], attached_supports=[],
-            face_up=self._placement_face_up, stacked_cards=[], resting=False
+            card=card, attached_cheers=Deck(), attached_supports=Deck(),
+            face_up=self._placement_face_up, stacked_cards=Deck(), resting=False
         )
 
         if slot == "center":
@@ -418,17 +437,17 @@ class BoardModeHandler:
             return False  # Invalid slot
 
         # Remove card from source
-        if self._placement_source is not None and card in self._placement_source:
+        if self._placement_source is not None:
             self._placement_source.remove(card)
         self.exit_placement_mode()
-        self.display.selected_card = None
+        self._display.selected_card = None
         return True
 
     # ========== Slot Detection Helpers ==========
 
     def _get_slot_rect(self, zone_rect: tuple, y_base: int, flipped: bool) -> pygame.Rect:
         """Get the clickable rect for a slot zone."""
-        d = self.display
+        d = self._display
         zx, zy, zw, zh = d.transform_zone_pos(zone_rect, y_base, flipped)
         small_w, small_h = d.ZONE_CARD_SIZE
         card_x = zx + (zw - small_w) // 2
@@ -449,7 +468,7 @@ class BoardModeHandler:
         Returns:
             (slots, start_x, card_y, card_width, card_height, spacing)
         """
-        d = self.display
+        d = self._display
         if not zone.back:
             return [], 0, 0, 0, 0, 0
 
@@ -508,7 +527,7 @@ class BoardModeHandler:
 
     def _check_back_zone_area(self, x: int, y: int, y_base: int, flipped: bool) -> bool:
         """Check if click is within the back zone area (for placement/move)."""
-        d = self.display
+        d = self._display
         bx, by, bw, bh = d.transform_zone_pos(d.ZONE_BACK, y_base, flipped)
         # Use wider click area (3 cards width) for better UX
         card_w = d.ZONE_CARD_SIZE[0]
@@ -527,7 +546,8 @@ class BoardModeHandler:
         Generic handler for attachment modes (cheer, support).
 
         Args:
-            x, y: Click position
+            x: Click position
+            y: Click position
             attach_func: Function to attach item to slot, returns True if successful
             exit_func: Function to exit the mode
             filter_func: Optional filter for valid slots (e.g., can_attach_support check)
@@ -535,7 +555,7 @@ class BoardModeHandler:
         Returns:
             True (always consumes the click in attachment mode)
         """
-        d = self.display
+        d = self._display
 
         # Only check player's side
         if x >= d.BOARD_WIDTH or y < d.BOARD_HALF_HEIGHT:
@@ -596,7 +616,7 @@ class BoardModeHandler:
 
     def handle_move_mode_click(self, x: int, y: int) -> bool:
         """Handle click in move mode."""
-        d = self.display
+        d = self._display
 
         if x >= d.BOARD_WIDTH or y < d.BOARD_HALF_HEIGHT:
             self.exit_move_mode()
@@ -624,7 +644,7 @@ class BoardModeHandler:
 
     def handle_bloom_mode_click(self, x: int, y: int) -> bool:
         """Handle click in bloom mode."""
-        d = self.display
+        d = self._display
 
         if x >= d.BOARD_WIDTH or y < d.BOARD_HALF_HEIGHT:
             self.exit_bloom_mode()
@@ -636,19 +656,19 @@ class BoardModeHandler:
         # Check center
         if zone.center and self.can_bloom_onto(zone.center):
             if self._check_slot_at(x, y, d.ZONE_CENTER, y_base, False):
-                if self.perform_bloom(zone.center, zone):
+                if self.perform_bloom(zone.center):
                     return True
 
         # Check collab
         if zone.collab and self.can_bloom_onto(zone.collab):
             if self._check_slot_at(x, y, d.ZONE_COLLAB, y_base, False):
-                if self.perform_bloom(zone.collab, zone):
+                if self.perform_bloom(zone.collab):
                     return True
 
         # Check back row
         def bloom_callback(slot):
             if self.can_bloom_onto(slot):
-                return self.perform_bloom(slot, zone)
+                return self.perform_bloom(slot)
             return False
 
         if self._check_back_row_click(x, y, zone, y_base, False, bloom_callback):
@@ -659,7 +679,7 @@ class BoardModeHandler:
 
     def handle_placement_mode_click(self, x: int, y: int) -> bool:
         """Handle click in placement mode."""
-        d = self.display
+        d = self._display
 
         if x >= d.BOARD_WIDTH or y < d.BOARD_HALF_HEIGHT:
             self.exit_placement_mode()

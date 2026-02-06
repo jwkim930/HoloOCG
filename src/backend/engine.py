@@ -1,8 +1,6 @@
-import random
-
 from src.backend.player import Player
 from src.backend.board import Board, HolomemSlot
-from src.backend.cards import Card
+from src.backend.cards import Card, Deck
 
 
 class GameEngine:
@@ -46,12 +44,9 @@ class GameEngine:
         :return: Actual number of cards drawn.
         """
         zone = self.board.player_zone
-        drawn = 0
-        for _ in range(count):
-            if zone.main_deck:
-                self.player.hand.append(zone.main_deck.pop(0))
-                drawn += 1
-        return drawn
+        drawn = zone.main_deck.draw(count)
+        self.player.hand.add_to_top(drawn)
+        return len(drawn)
 
     def send_hand_to_deck(self, card: Card = None) -> bool:
         """Send card (or all cards if None) from hand to main_deck.
@@ -61,13 +56,12 @@ class GameEngine:
         """
         zone = self.board.player_zone
         if card is None:
-            zone.main_deck.extend(self.player.hand)
-            self.player.hand.clear()
-        elif card in self.player.hand:
-            self.player.hand.remove(card)
-            zone.main_deck.append(card)
+            zone.main_deck.add_to_top(self.player.hand.draw(len(self.player.hand)))
         else:
-            return False
+            removed = self.player.hand.remove(card)
+            if removed is None:
+                return False
+            zone.main_deck.add_to_top([removed])
         return True
 
     def send_hand_to_archive(self, card: Card) -> bool:
@@ -77,11 +71,11 @@ class GameEngine:
         :return: True if card was found and archived, False otherwise.
         """
         zone = self.board.player_zone
-        if card in self.player.hand:
-            self.player.hand.remove(card)
-            zone.archive.append(card)
-            return True
-        return False
+        removed = self.player.hand.remove(card)
+        if removed is None:
+            return False
+        zone.archive.add_to_top([removed])
+        return True
 
     def play_support_from_hand(self, card: Card) -> bool:
         """Play a support card from hand to support_in_effect.
@@ -89,10 +83,12 @@ class GameEngine:
         :param card: The support card to play.
         :return: True if card was played, False if not in hand or not a support card.
         """
-        if card not in self.player.hand or card.card_type != "support":
+        if card.card_type != "support":
             return False
-        self.player.hand.remove(card)
-        self.board.player_zone.support_in_effect.append(card)
+        removed = self.player.hand.remove(card)
+        if removed is None:
+            return False
+        self.board.player_zone.support_in_effect.add_to_top([removed])
         return True
 
     def move_slot_to_hand(self, slot_data: HolomemSlot) -> Card:
@@ -106,15 +102,12 @@ class GameEngine:
         """
         zone = self.board.player_zone
         # Stacked and attached cards go to archive
-        for stacked in slot_data.get("stacked_cards", []):
-            zone.archive.append(stacked)
-        for cheer in slot_data.get("attached_cheers", []):
-            zone.archive.append(cheer)
-        for support in slot_data.get("attached_supports", []):
-            zone.archive.append(support)
+        zone.archive.add_to_top(slot_data.get("stacked_cards", Deck()))
+        zone.archive.add_to_top(slot_data.get("attached_cheers", Deck()))
+        zone.archive.add_to_top(slot_data.get("attached_supports", Deck()))
         # Main card goes to hand
         card = slot_data["card"]
-        self.player.hand.append(card)
+        self.player.hand.add_to_top([card])
         return card
 
     # ========== Archive Operations ==========
@@ -125,6 +118,8 @@ class GameEngine:
         :param card: The card to move from archive.
         """
         zone = self.board.player_zone
-        if card in zone.archive and card.card_type != "cheer":
-            zone.archive.remove(card)
-            self.player.hand.append(card)
+        if card.card_type != "cheer":
+            removed = zone.archive.remove(card)
+            if removed is None:
+                return
+            self.player.hand.add_to_top([removed])
