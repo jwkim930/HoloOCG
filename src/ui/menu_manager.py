@@ -217,8 +217,7 @@ class MenuManager:
             self._engine.draw_cards(count)
         elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
             to_peek = int(self.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
-            display.peek_mode = True
-            display.peek_cards = Deck(display.engine.board.player_zone.main_deck.peek(to_peek))
+            display.enter_peek_mode(display.engine.board.player_zone.main_deck.peek(to_peek), "deck")
         elif menu_id == MenuId.HOLO_POWER_MENU:
             self._engine.board.player_zone.move_holo_power_to_archive(count)
         elif menu_id == MenuId.CHEER_MENU_INPUT:
@@ -416,10 +415,6 @@ class MenuManager:
         ]
         self._menus[MenuId.LIFE_MENU].open(pos, buttons, context=ContextData(cards=life_pile))
 
-    def open_peek_deck_menu(self, pos: tuple[int, int], card: Card):
-        """Open the Peek Deck menu within peek mode."""
-        buttons = [
-            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
-            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100))
-        ]
+    def open_peek_context_menu(self, pos: tuple[int, int], card: Card, buttons: list[MenuButton]):
+        """Open a context menu for a card in peek mode."""
         self._menus[MenuId.PEEK_DECK_CONTEXT_MENU].open(pos, buttons, context=ContextData(card=card))
