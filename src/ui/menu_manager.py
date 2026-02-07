@@ -285,12 +285,15 @@ class MenuManager:
         self._menus[MenuId.HAND_MENU].open(pos, buttons, context=ContextData(card=card))
 
     def open_board_menu(self, pos: tuple[int, int], slot: str, zone: PlayerZone,
-                        back_index: Optional[int] = None, has_stack: bool = False):
+                        back_index: Optional[int] = None, has_stack: bool = False,
+                        is_back: bool = False, is_resting: bool = False):
         """Open the board card context menu."""
         buttons = [
             MenuButton("move", "move", (70, 100, 130), (100, 130, 160)),
             MenuButton("flip", "flip", (100, 100, 70), (130, 130, 100)),
             MenuButton("view_stack", "view_stack", (100, 80, 120), (130, 110, 150), visible=has_stack),
+            MenuButton("rest", "rest", (100, 80, 100), (130, 110, 130), visible=is_back and not is_resting),
+            MenuButton("wake", "wake", (80, 100, 100), (110, 130, 130), visible=is_back and is_resting),
             MenuButton("damage", "damage", (130, 70, 70), (160, 100, 100)),
             MenuButton("reset_damage", "reset_damage", (70, 130, 70), (100, 160, 100)),
             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),

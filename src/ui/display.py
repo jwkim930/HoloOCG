@@ -1030,9 +1030,12 @@ class GameDisplay:
         """Open the board card context menu."""
         slot_data = self._board_mode_handler.get_slot_data(slot, zone, back_index=back_index)
         has_stack = False
+        is_back = slot == "back"
+        is_resting = False
         if slot_data:
             has_stack = len(slot_data.get("stacked_cards", Deck())) + len(slot_data.get("attached_supports", Deck())) > 0
-        self._menu_manager.open_board_menu(pos, slot, zone, back_index, has_stack)
+            is_resting = slot_data.get("resting", False)
+        self._menu_manager.open_board_menu(pos, slot, zone, back_index, has_stack, is_back, is_resting)
 
     def _open_stack_peek(self):
         """Open peek mode showing stacked/attached cards."""
@@ -1307,6 +1310,7 @@ class GameDisplay:
                         buttons = [
                             MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
                             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+                            MenuButton("to_deck_bottom", "to_deck_bottom", (70, 70, 100), (100, 100, 130)),
                         ]
                     elif self._peek_source == "archive":
                         buttons = [
@@ -1343,7 +1347,7 @@ class GameDisplay:
                 card = ctx.card
                 if self._peek_source == "deck":
                     self.engine.board.player_zone.main_deck.remove(card)
-                    self.engine.player.hand.add_to_top([card])
+                    self.engine.player.hand.add_to_bottom([card])
                 elif self._peek_source == "archive":
                     self.engine.send_archive_to_hand(card)
                 self.peek_cards.remove(card)
@@ -1355,6 +1359,12 @@ class GameDisplay:
                     self.engine.board.player_zone.archive.add_to_top([card])
                 elif self._peek_source == "support":
                     self._archive_support_card(card)
+                self.peek_cards.remove(card)
+                self.selected_card = None
+            elif result == "to_deck_bottom":
+                card = ctx.card
+                self.engine.board.player_zone.main_deck.remove(card)
+                self.engine.board.player_zone.main_deck.add_to_bottom([card])
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck":
@@ -1457,6 +1467,14 @@ class GameDisplay:
                         ctx.slot_name, ctx.zone, back_index=ctx.back_index)
                     if slot_data:
                         slot_data["damage"] = 0
+                self._menu_manager.close_group(MenuId.BOARD_MENU)
+            elif result in ("rest", "wake"):
+                ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
+                if ctx and ctx.slot_name and ctx.zone:
+                    slot_data = self._board_mode_handler.get_slot_data(
+                        ctx.slot_name, ctx.zone, back_index=ctx.back_index)
+                    if slot_data:
+                        slot_data["resting"] = result == "rest"
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result == "to_archive":
                 self._move_to_archive()

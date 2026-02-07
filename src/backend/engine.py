@@ -45,7 +45,7 @@ class GameEngine:
         """
         zone = self.board.player_zone
         drawn = zone.main_deck.draw(count)
-        self.player.hand.add_to_top(drawn)
+        self.player.hand.add_to_bottom(drawn)
         return len(drawn)
 
     def send_hand_to_deck(self, card: Card = None) -> bool:
@@ -107,7 +107,7 @@ class GameEngine:
         zone.archive.add_to_top(slot_data.get("attached_supports", Deck()))
         # Main card goes to hand
         card = slot_data["card"]
-        self.player.hand.add_to_top([card])
+        self.player.hand.add_to_bottom([card])
         return card
 
     # ========== Archive Operations ==========
@@ -122,4 +122,4 @@ class GameEngine:
             removed = zone.archive.remove(card)
             if removed is None:
                 return
-            self.player.hand.add_to_top([removed])
+            self.player.hand.add_to_bottom([removed])

@@ -91,5 +91,8 @@
     "peek_deck": "Peek Top",
     "shuffle": "Shuffle",
     "damage": "Damage",
-    "reset_damage": "Reset HP"
+    "reset_damage": "Reset HP",
+    "to_deck_bottom": "To Deck Bottom",
+    "rest": "Rest",
+    "wake": "Wake"
 }

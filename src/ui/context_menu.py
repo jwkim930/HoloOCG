@@ -194,6 +194,18 @@ class ContextMenu:
 
         height = c.row_height * num_buttons + c.padding * (num_buttons + 1)
 
+        # Clamp position so menu stays on screen
+        screen_w, screen_h = screen.get_size()
+        if x + c.width > screen_w:
+            x = screen_w - c.width
+        if y + height > screen_h:
+            y = screen_h - height
+        if x < 0:
+            x = 0
+        if y < 0:
+            y = 0
+        self._pos = (x, y)
+
         # Draw background
         menu_rect = pygame.Rect(x, y, c.width, height)
         pygame.draw.rect(screen, c.bg_color, menu_rect)
