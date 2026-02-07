@@ -786,7 +786,6 @@ class GameDisplay:
 
     def _draw_peek_mode(self, screen: pygame.Surface):
         """Draw the peek mode overlay."""
-        board_modes = self._board_mode_handler
         if not self.peek_mode or not self.peek_cards:
             return
 
@@ -824,6 +823,10 @@ class GameDisplay:
             else:
                 # show card back as placeholder
                 self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
+
+            # draw highlight if selected
+            if card is self.selected_card:
+                draw_card_highlight(screen, card_x, card_y, enlarged_width, enlarged_height, "selection")
 
     def _get_hand_menu_card(self) -> Optional[Card]:
         """Get the card from the hand menu context."""
@@ -1166,10 +1169,17 @@ class GameDisplay:
                     self.selected_pile_cards = None
                 return
             elif result.startswith("card:"):
-                # open context menu for peek card
                 i = int(result.split(':')[1])
-                self._menu_manager.open_peek_deck_menu((x, y), self.peek_cards.cards[i])
-                return
+                card = self.peek_cards.cards[i]
+                # first click should select and show info
+                if card is not self.selected_card:
+                    self.selected_card = card
+                    self.selected_card_hidden = False
+                    return
+                else:
+                    # open context menu for peek card
+                    self._menu_manager.open_peek_deck_menu((x, y), card)
+                    return
             elif result == "ignore":
                 # do nothing (let code below handle click)
                 pass
@@ -1179,12 +1189,6 @@ class GameDisplay:
             result = self._menu_manager.handle_menu_click(MenuId.PEEK_DECK_CONTEXT_MENU, (x, y))
             if result == "outside":
                 pass  # let the menu close
-            elif result == "view_info":
-                card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
-                self.selected_card = card
-                self.selected_card_hidden = False
-                self.selected_pile = None
-                self.selected_pile_cards = None
             elif result == "to_hand":
                 card = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU).card
                 self.engine.board.player_zone.main_deck.remove(card)

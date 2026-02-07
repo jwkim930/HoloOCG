@@ -119,9 +119,6 @@ class MenuManager:
     def is_open(self, menu_id: MenuId) -> bool:
         return self._menus[menu_id].is_open()
 
-    def is_active(self, menu_id: MenuId) -> bool:
-        return self._menus[menu_id].input_active
-
     def is_any_menu_open(self) -> bool:
         return any(self._menus[mid].is_open() for mid in self._TOP_LEVEL_MENUS)
 
@@ -210,7 +207,7 @@ class MenuManager:
 
     def execute_input_confirm(self, display: 'GameDisplay', menu_id: MenuId):
         """Execute the confirm action for an input menu."""
-        text = self.get_input_text(MenuId.DECK_DROPDOWN_DRAW_INPUT)
+        text = self.get_input_text(menu_id)
         if not text.isdigit():
             return
         count = int(text)
@@ -422,7 +419,6 @@ class MenuManager:
     def open_peek_deck_menu(self, pos: tuple[int, int], card: Card):
         """Open the Peek Deck menu within peek mode."""
         buttons = [
-            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
             MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100))
         ]
