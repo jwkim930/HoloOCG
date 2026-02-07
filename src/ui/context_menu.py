@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Callable, Optional, Any
+from typing import Callable, Optional
 import pygame
 
 from src.backend.board import PlayerZone
@@ -18,15 +18,10 @@ class MenuId(Enum):
     PEEK_DECK_CONTEXT_MENU = auto()
     HAND_MENU = auto()
     BOARD_MENU = auto()
-    STACK_MENU = auto()
     BOARD_MENU_DAMAGE_INPUT = auto()
     CHEER_MENU = auto()
     CHEER_MENU_INPUT = auto()
-    SUPPORT_MENU = auto()
-    SUPPORT_SUBMENU = auto()
     HOLO_POWER_MENU = auto()
-    ARCHIVE_MENU = auto()
-    ARCHIVE_SUBMENU = auto()
     LIFE_MENU = auto()
 
 
@@ -61,10 +56,6 @@ class ContextData:
     zone: Optional[PlayerZone] = None
     back_index: Optional[int] = None
     is_opponent: Optional[bool] = None
-    # below are for DynamicListMenu
-    action: Optional[str] = None
-    item_bg_color: Optional[tuple[int, int, int]] = None
-    item_border_color: Optional[tuple[int, int, int]] = None
 
 
 class ContextMenu:
@@ -342,109 +333,3 @@ class ContextMenu:
             return None
         height = c.row_height * num_buttons + c.padding * (num_buttons + 1)
         return pygame.Rect(x, y, c.width, height)
-
-
-class DynamicListMenu(ContextMenu):
-    """
-    A context menu that displays a dynamic list of items.
-    Used for stack menu, support submenu (card lists).
-    """
-
-    def __init__(self, config: MenuConfig, locale_func: Callable[[str], str],
-                 display_func: Callable[[Any], str] = None):
-        """
-        Args:
-            config: Menu configuration
-            locale_func: Locale translation function
-            display_func: Function to convert item to display string (optional)
-        """
-        super().__init__(config, locale_func)
-        self._items: list[Any] = []
-        self._item_rects: list[pygame.Rect] = []
-        self._display_func = display_func or str
-
-    def open_with_items(self, pos: tuple[int, int], items: list[Any],
-                        context: ContextData | None = None):
-        """Open menu with a list of items."""
-        self._open = True
-        self._pos = pos
-        self._items = list(items)
-        self.context = context
-        self._item_rects = []
-
-    def close(self):
-        super().close()
-        self._items = []
-        self._item_rects = []
-
-    def get_items(self) -> list[Any]:
-        return self._items
-
-    def draw(self, screen: pygame.Surface):
-        """Draw the list menu."""
-        if not self._open or not self._items:
-            return
-
-        x, y = self._pos
-        c = self.config
-
-        num_items = len(self._items)
-        row_height = 32  # Slightly smaller for list items
-        height = row_height * num_items + c.padding * (num_items + 1)
-
-        # Draw background
-        menu_rect = pygame.Rect(x, y, c.width, height)
-        pygame.draw.rect(screen, c.bg_color, menu_rect)
-        pygame.draw.rect(screen, c.border_color, menu_rect, 2)
-
-        # Draw items
-        self._item_rects = []
-        for i, item in enumerate(self._items):
-            row_y = y + c.padding + i * (row_height + c.padding)
-            item_rect = pygame.Rect(x + c.padding, row_y,
-                                    c.width - c.padding * 2, row_height)
-            self._item_rects.append(item_rect)
-
-            # Draw item background
-            bg_color = self.context.item_bg_color if self.context else (70, 70, 90)
-            border_color = self.context.item_border_color if self.context else (100, 100, 120)
-            pygame.draw.rect(screen, bg_color, item_rect)
-            pygame.draw.rect(screen, border_color, item_rect, 1)
-
-            # Draw text
-            display_text = self._display_func(item)
-            text = render_text_fit(display_text, c.width - c.padding * 4,
-                                   c.font_name, 18, (255, 255, 255))
-            text_rect = text.get_rect(center=item_rect.center)
-            screen.blit(text, text_rect)
-
-    def handle_click(self, pos: tuple[int, int]) -> Optional[str]:
-        """
-        Handle click event.
-
-        Returns:
-            - "item:N" where N is the index of clicked item
-            - "outside" if clicked outside
-            - None if not open
-        """
-        if not self._open:
-            return None
-
-        x, y = pos
-
-        for i, rect in enumerate(self._item_rects):
-            if rect.collidepoint(x, y):
-                return f"item:{i}"
-
-        return "outside"
-
-    def get_clicked_item(self, result: str) -> Optional[Any]:
-        """Get the item that was clicked based on handle_click result."""
-        if result and result.startswith("item:"):
-            try:
-                index = int(result.split(":")[1])
-                if 0 <= index < len(self._items):
-                    return self._items[index]
-            except (ValueError, IndexError):
-                pass
-        return None

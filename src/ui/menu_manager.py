@@ -1,6 +1,6 @@
 """Unified menu management for the game display."""
 
-from typing import Any, Callable, Optional, TYPE_CHECKING
+from typing import Callable, Optional, TYPE_CHECKING
 import pygame
 
 if TYPE_CHECKING:
@@ -10,7 +10,7 @@ from src.backend.board import PlayerZone
 from src.backend.cards import Card, Deck
 from src.backend.engine import GameEngine
 from src.ui.context_menu import (
-    ContextMenu, MenuButton, MenuConfig, DynamicListMenu, ContextData, MenuId
+    ContextMenu, MenuButton, MenuConfig, ContextData, MenuId
 )
 
 
@@ -29,10 +29,8 @@ class MenuManager:
     # Parent-child relationships for close_group
     _CHILDREN: dict[MenuId, list[MenuId]] = {
         MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT],
-        MenuId.BOARD_MENU: [MenuId.STACK_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT],
-        MenuId.SUPPORT_MENU: [MenuId.SUPPORT_SUBMENU],
+        MenuId.BOARD_MENU: [MenuId.BOARD_MENU_DAMAGE_INPUT],
         MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
-        MenuId.ARCHIVE_MENU: [MenuId.ARCHIVE_SUBMENU],
     }
     _PARENT_OF: dict[MenuId, MenuId] = {
         child: parent
@@ -63,59 +61,35 @@ class MenuManager:
         MenuId.PEEK_DECK_CONTEXT_MENU,
         MenuId.HOLO_POWER_MENU,
         MenuId.HAND_MENU,
-        MenuId.BOARD_MENU, MenuId.STACK_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT,
-        MenuId.SUPPORT_MENU, MenuId.SUPPORT_SUBMENU,
+        MenuId.BOARD_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT,
         MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
-        MenuId.ARCHIVE_MENU, MenuId.ARCHIVE_SUBMENU,
         MenuId.LIFE_MENU
     ]
 
     # Top-level menus (for is_any_menu_open)
     _TOP_LEVEL_MENUS = [
         MenuId.DECK_DROPDOWN, MenuId.HAND_MENU, MenuId.BOARD_MENU,
-        MenuId.SUPPORT_MENU, MenuId.CHEER_MENU, MenuId.HOLO_POWER_MENU,
-        MenuId.ARCHIVE_MENU,
+        MenuId.CHEER_MENU, MenuId.HOLO_POWER_MENU,
     ]
 
-    def __init__(self, engine: GameEngine, locale_func: Callable[[str], str],
-                 card_display_func: Callable[[Card], str],
-                 support_display_func: Callable[[Card], str]):
+    def __init__(self, engine: GameEngine, locale_func: Callable[[str], str]):
         self._engine = engine
         self._t = locale_func
-        self._get_card_display_name = card_display_func
-        self._get_support_card_name = support_display_func
 
         # Registry of all menus
-        self._menus: dict[MenuId, ContextMenu | DynamicListMenu] = {
+        self._menus: dict[MenuId, ContextMenu] = {
             MenuId.DECK_DROPDOWN: ContextMenu(MenuConfig(width=160), self._t),
             MenuId.DECK_DROPDOWN_DRAW_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.DECK_DROPDOWN_PEEK_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.PEEK_DECK_CONTEXT_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.HAND_MENU: ContextMenu(MenuConfig(width=160), self._t),
             MenuId.BOARD_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.STACK_MENU: DynamicListMenu(
-                MenuConfig(width=180), self._t,
-                display_func=lambda card: self._get_card_display_name(card)
-            ),
             MenuId.BOARD_MENU_DAMAGE_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.SUPPORT_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.SUPPORT_SUBMENU: DynamicListMenu(
-                MenuConfig(width=200), self._t,
-                display_func=lambda card: self._get_support_card_name(card)
-            ),
             MenuId.HOLO_POWER_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.ARCHIVE_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.ARCHIVE_SUBMENU: DynamicListMenu(
-                MenuConfig(width=200), self._t,
-                display_func=lambda card: self._get_card_display_name(card)
-            ),
             MenuId.LIFE_MENU: ContextMenu(MenuConfig(), self._t)
         }
-
-        # Support menu uses built-in submenu support for draw/click delegation
-        self._menus[MenuId.SUPPORT_MENU].set_submenu(self._menus[MenuId.SUPPORT_SUBMENU])
 
     # ========== Generic State Queries ==========
 
@@ -177,12 +151,6 @@ class MenuManager:
 
     def get_input_text(self, menu_id: MenuId) -> str:
         return self._menus[menu_id].input_text
-
-    def get_clicked_item(self, menu_id: MenuId, result: str) -> Optional[Any]:
-        menu = self._menus[menu_id]
-        if isinstance(menu, DynamicListMenu):
-            return menu.get_clicked_item(result)
-        return None
 
     # ========== Input Menu Support ==========
 
@@ -302,67 +270,11 @@ class MenuManager:
         self._menus[MenuId.BOARD_MENU].open(
             pos, buttons, context=ContextData(slot_name=slot, zone=zone, back_index=back_index))
 
-    def open_stack_menu(self, stacked_cards: Deck):
-        """Open the stack submenu showing stacked cards."""
-        if not stacked_cards:
-            return
-        menu_rect = self._menus[MenuId.BOARD_MENU].get_menu_rect()
-        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-        menu = self._menus[MenuId.STACK_MENU]
-        if isinstance(menu, DynamicListMenu):
-            menu.open_with_items(pos, stacked_cards.cards)
-
     def open_board_damage_input(self):
         """Open the damage input submenu."""
         menu_rect = self._menus[MenuId.BOARD_MENU].get_menu_rect()
         pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
         self._menus[MenuId.BOARD_MENU_DAMAGE_INPUT].open_with_input(pos, "damage")
-
-    def open_support_menu(self, pos: tuple[int, int], cards: Deck, is_opponent: bool = False):
-        """Open the support in effect menu."""
-        has_attachable = any(
-            card.data.get("subtype", "") in ("tool", "mascot", "fan")
-            for card in cards.cards
-        )
-
-        buttons = [
-            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
-        ]
-        if not is_opponent:
-            if has_attachable:
-                buttons.append(MenuButton("attach_support", "attach_support", (80, 100, 80), (110, 130, 110)))
-            buttons.append(MenuButton("to_archive", "to_archive", (100, 80, 80), (130, 110, 110)))
-
-        self._menus[MenuId.SUPPORT_MENU].open(
-            pos, buttons, context=ContextData(cards=cards.copy(), is_opponent=is_opponent))
-
-    def open_support_submenu(self, action: str):
-        """Open the support submenu for card selection."""
-        context = self._menus[MenuId.SUPPORT_MENU].context
-        if not context:
-            return
-        cards = context.cards.cards
-        if action == "attach":
-            cards = [c for c in cards if c.data.get("subtype", "") in ("tool", "mascot", "fan")]
-
-        if action == "archive":
-            bg_color = (90, 70, 70)
-            border_color = (120, 100, 100)
-        elif action == "attach":
-            bg_color = (70, 90, 70)
-            border_color = (100, 120, 100)
-        else:  # view
-            bg_color = (70, 90, 90)
-            border_color = (100, 120, 120)
-
-        menu_rect = self._menus[MenuId.SUPPORT_MENU].get_menu_rect()
-        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-
-        menu = self._menus[MenuId.SUPPORT_SUBMENU]
-        if isinstance(menu, DynamicListMenu):
-            menu.open_with_items(pos, cards, context=ContextData(
-                action=action, item_bg_color=bg_color, item_border_color=border_color
-            ))
 
     def open_cheer_menu(self, pos: tuple[int, int]):
         """Open the cheer deck context menu."""
@@ -382,51 +294,6 @@ class MenuManager:
     def open_holo_power_menu(self, pos: tuple[int, int]):
         """Open the holo power context menu with input."""
         self._menus[MenuId.HOLO_POWER_MENU].open_with_input(pos, "power_archive")
-
-    def open_archive_menu(self, pos: tuple[int, int], cards: Deck, is_opponent: bool = False):
-        """Open the archive context menu."""
-        buttons = [
-            MenuButton("view_info", "view_info", (80, 100, 100), (110, 130, 130)),
-        ]
-        if not is_opponent:
-            buttons += [
-                MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
-                MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
-                MenuButton("to_stage", "to_stage", (90, 70, 100), (120, 100, 130)),
-            ]
-        self._menus[MenuId.ARCHIVE_MENU].open(
-            pos, buttons, context=ContextData(cards=cards.copy(), is_opponent=is_opponent))
-
-    def open_archive_submenu(self, action: str):
-        """Open the archive submenu for card selection."""
-        context = self._menus[MenuId.ARCHIVE_MENU].context
-        if not context:
-            return
-        cards = context.cards
-        if action == "to_hand":
-            cards = [c for c in cards.cards if c.card_type != "cheer"]
-
-        if action == "to_deck":
-            bg_color = (70, 70, 90)
-            border_color = (100, 100, 120)
-        elif action == "to_hand":
-            bg_color = (70, 90, 70)
-            border_color = (100, 120, 100)
-        elif action == "to_stage":
-            bg_color = (80, 70, 90)
-            border_color = (110, 100, 120)
-        else:  # view
-            bg_color = (70, 90, 90)
-            border_color = (100, 120, 120)
-
-        menu_rect = self._menus[MenuId.ARCHIVE_MENU].get_menu_rect()
-        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
-
-        menu = self._menus[MenuId.ARCHIVE_SUBMENU]
-        if isinstance(menu, DynamicListMenu):
-            menu.open_with_items(pos, cards.cards, context=ContextData(
-                action=action, item_bg_color=bg_color, item_border_color=border_color
-            ))
 
     def open_life_menu(self, pos: tuple[int, int], life_pile: Deck):
         """Open the life context menu."""

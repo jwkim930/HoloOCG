@@ -153,14 +153,10 @@ class GameDisplay:
         self._peek_scroll: int = 0
         self._peek_source: Optional[str] = None   # "deck", "archive", "support", "stack"
         self._peek_is_opponent: bool = False
+        self._peek_slot_data: Optional[HolomemSlot] = None  # for stack peek: reference to the slot
 
         # Unified menu manager for all context menus
-        self._menu_manager = MenuManager(
-            self.engine,
-            self._t,
-            self._get_card_display_name,
-            self._get_support_card_name
-        )
+        self._menu_manager = MenuManager(self.engine, self._t)
 
         # Board mode handler (consolidated mode handling)
         self._board_mode_handler = BoardModeHandler(self, self._menu_manager)
@@ -220,18 +216,6 @@ class GameDisplay:
         return self._board_mode_handler.support_attach_card
 
     # ========== Card Display Helpers ==========
-
-    def _get_card_display_name(self, card) -> str:
-        """Get display name for a card (level - name format)."""
-        level = card.data.get("level", "")
-        lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
-        name = lang_data.get("name", "Unknown")
-        return f"{level} - {name}" if level else name
-
-    def _get_support_card_name(self, card) -> str:
-        """Get display name for a support card."""
-        lang_data = card.data.get(self.lang.lower(), card.data.get("en", {}))
-        return lang_data.get("name", "Unknown")
 
     def _load_assets(self):
         """Load images and fonts once."""
@@ -891,13 +875,23 @@ class GameDisplay:
             # show card back as placeholder
             self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
 
-    def enter_peek_mode(self, cards: list[Card], source: str, is_opponent: bool = False):
+    def enter_peek_mode(self, cards: list[Card], source: str, is_opponent: bool = False,
+                        slot_data: HolomemSlot = None):
         """Enter peek mode with the given cards."""
         self.peek_mode = True
         self.peek_cards = Deck(cards)
         self._peek_scroll = 0
         self._peek_source = source
         self._peek_is_opponent = is_opponent
+        self._peek_slot_data = slot_data
+
+    def close_peek_mode(self):
+        """Exit peek mode and clear all peek state."""
+        self.peek_mode = False
+        self.peek_cards = None
+        self._peek_source = None
+        self._peek_is_opponent = False
+        self._peek_slot_data = None
 
     def _draw_peek_mode(self, screen: pygame.Surface):
         """Draw the peek mode overlay."""
@@ -1033,9 +1027,20 @@ class GameDisplay:
         is_back = slot == "back"
         is_resting = False
         if slot_data:
-            has_stack = len(slot_data.get("stacked_cards", Deck())) + len(slot_data.get("attached_supports", Deck())) > 0
+            has_stack = (len(slot_data.get("stacked_cards", Deck()))
+                        + len(slot_data.get("attached_supports", Deck()))
+                        + len(slot_data.get("attached_cheers", Deck()))) > 0
             is_resting = slot_data.get("resting", False)
         self._menu_manager.open_board_menu(pos, slot, zone, back_index, has_stack, is_back, is_resting)
+
+    @staticmethod
+    def _remove_from_stack(slot_data: HolomemSlot, card: Card):
+        """Remove a card from a slot's stacked_cards, attached_supports, or attached_cheers."""
+        removed = slot_data.get("stacked_cards", Deck()).remove(card)
+        if removed is None:
+            removed = slot_data.get("attached_supports", Deck()).remove(card)
+        if removed is None:
+            slot_data.get("attached_cheers", Deck()).remove(card)
 
     def _open_stack_peek(self):
         """Open peek mode showing stacked/attached cards."""
@@ -1047,8 +1052,9 @@ class GameDisplay:
             return
         stacked = slot_data.get("stacked_cards", Deck()).copy()
         stacked.add_to_top(slot_data.get("attached_supports", Deck()))
+        stacked.add_to_top(slot_data.get("attached_cheers", Deck()))
         if stacked:
-            self.enter_peek_mode(stacked.cards, "stack")
+            self.enter_peek_mode(stacked.cards, "stack", slot_data=slot_data)
         self._menu_manager.close_group(MenuId.BOARD_MENU)
 
     def enter_move_mode(self):
@@ -1284,10 +1290,7 @@ class GameDisplay:
                 if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
                     self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
                 else:
-                    self.peek_mode = False
-                    self.peek_cards = None
-                    self._peek_source = None
-                    self._peek_is_opponent = False
+                    self.close_peek_mode()
                     # clear info panel
                     self.selected_card = None
                     self.selected_card_hidden = False
@@ -1304,9 +1307,17 @@ class GameDisplay:
                     return
                 else:
                     # second click — open context menu based on source
-                    if self._peek_is_opponent or self._peek_source == "stack":
-                        return  # no actions for opponent or stack view
-                    if self._peek_source == "deck":
+                    if self._peek_is_opponent:
+                        return  # no actions for opponent view
+                    if self._peek_source == "stack":
+                        is_cheer = card.card_type == "cheer"
+                        buttons = [
+                            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100),
+                                       visible=not is_cheer),
+                            MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
+                            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+                        ]
+                    elif self._peek_source == "deck":
                         buttons = [
                             MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
                             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
@@ -1350,6 +1361,9 @@ class GameDisplay:
                     self.engine.player.hand.add_to_bottom([card])
                 elif self._peek_source == "archive":
                     self.engine.send_archive_to_hand(card)
+                elif self._peek_source == "stack" and self._peek_slot_data:
+                    self._remove_from_stack(self._peek_slot_data, card)
+                    self.engine.player.hand.add_to_bottom([card])
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_archive":
@@ -1359,6 +1373,9 @@ class GameDisplay:
                     self.engine.board.player_zone.archive.add_to_top([card])
                 elif self._peek_source == "support":
                     self._archive_support_card(card)
+                elif self._peek_source == "stack" and self._peek_slot_data:
+                    self._remove_from_stack(self._peek_slot_data, card)
+                    self.engine.board.player_zone.archive.add_to_top([card])
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck_bottom":
@@ -1369,16 +1386,20 @@ class GameDisplay:
                 self.selected_card = None
             elif result == "to_deck":
                 card = ctx.card
-                self.engine.board.player_zone.send_archive_to_deck(card)
+                if self._peek_source == "archive":
+                    self.engine.board.player_zone.send_archive_to_deck(card)
+                elif self._peek_source == "stack" and self._peek_slot_data:
+                    self._remove_from_stack(self._peek_slot_data, card)
+                    if card.card_type == "cheer":
+                        self.engine.board.player_zone.cheer_deck.add_to_top([card])
+                    else:
+                        self.engine.board.player_zone.main_deck.add_to_top([card])
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_stage":
                 card = ctx.card
                 self._archive_card_to_stage(card)
-                self.peek_mode = False
-                self.peek_cards = None
-                self._peek_source = None
-                self._peek_is_opponent = False
+                self.close_peek_mode()
                 self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
                 return
             elif result == "attach_support":
@@ -1386,10 +1407,7 @@ class GameDisplay:
                 zone = self.engine.board.player_zone
                 self._board_mode_handler.enter_support_attach_mode(
                     card, source=zone.support_in_effect)
-                self.peek_mode = False
-                self.peek_cards = None
-                self._peek_source = None
-                self._peek_is_opponent = False
+                self.close_peek_mode()
                 self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
                 return
             self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
@@ -1549,8 +1567,9 @@ class GameDisplay:
                             if slot_data:
                                 stacked = slot_data.get("stacked_cards", Deck()).copy()
                                 stacked.add_to_top(slot_data.get("attached_supports", Deck()))
+                                stacked.add_to_top(slot_data.get("attached_cheers", Deck()))
                                 if stacked:
-                                    self.enter_peek_mode(stacked.cards, "stack")
+                                    self.enter_peek_mode(stacked.cards, "stack", is_opponent=True)
                         return
                     self.selected_card = click_result.card
                     self.selected_card_hidden = click_result.is_opponent and not click_result.face_up
