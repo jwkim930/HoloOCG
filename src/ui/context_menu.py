@@ -19,6 +19,7 @@ class MenuId(Enum):
     HAND_MENU = auto()
     BOARD_MENU = auto()
     STACK_MENU = auto()
+    BOARD_MENU_DAMAGE_INPUT = auto()
     CHEER_MENU = auto()
     CHEER_MENU_INPUT = auto()
     SUPPORT_MENU = auto()

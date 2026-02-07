@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from enum import Enum, auto
@@ -463,6 +464,109 @@ class GameDisplay:
                 rect = pygame.Rect(square_x, square_y, square_size, square_size)
                 pygame.draw.rect(screen, rgb, rect)
                 pygame.draw.rect(screen, (60, 60, 60), rect, 2)
+
+        # draw damage indicator (play button triangle)
+        damage = slot.get("damage", 0)
+        if damage > 0:
+            if damage >= 150:
+                tri_color = (209, 64, 64)
+            elif damage >= 100:
+                tri_color = (62, 114, 183)
+            elif damage >= 50:
+                tri_color = (243, 211, 69)
+            else:
+                tri_color = (142, 192, 114)
+
+            tri_size = 46
+            tri_cx = x + width // 2
+            tri_cy = y + height // 2
+            h = int(tri_size * 0.866)
+            r = 6  # corner rounding radius
+
+            # Equilateral triangle vertices pointing right
+            pts = [
+                (tri_cx + h * 2 // 3, tri_cy),                   # right tip
+                (tri_cx - h // 3, tri_cy - tri_size // 2),        # top-left
+                (tri_cx - h // 3, tri_cy + tri_size // 2),        # bottom-left
+            ]
+
+            # Inset circle centers (shrink each vertex toward centroid by r)
+            cx_avg = sum(p[0] for p in pts) / 3
+            cy_avg = sum(p[1] for p in pts) / 3
+            centers = []
+            for px, py in pts:
+                dx, dy = px - cx_avg, py - cy_avg
+                dist = (dx ** 2 + dy ** 2) ** 0.5
+                if dist > 0:
+                    centers.append((px - r * dx / dist, py - r * dy / dist))
+                else:
+                    centers.append((px, py))
+
+            # 1) Inner triangle connecting circle centers
+            pygame.draw.polygon(screen, tri_color, [(int(c[0]), int(c[1])) for c in centers])
+
+            # 2) Rectangles between each pair of adjacent circle centers
+            for i in range(3):
+                c1 = centers[i]
+                c2 = centers[(i + 1) % 3]
+                edx, edy = c2[0] - c1[0], c2[1] - c1[1]
+                length = (edx ** 2 + edy ** 2) ** 0.5
+                if length == 0:
+                    continue
+                nx, ny = -edy / length * r, edx / length * r
+                rect_pts = [
+                    (int(c1[0] + nx), int(c1[1] + ny)),
+                    (int(c2[0] + nx), int(c2[1] + ny)),
+                    (int(c2[0] - nx), int(c2[1] - ny)),
+                    (int(c1[0] - nx), int(c1[1] - ny)),
+                ]
+                pygame.draw.polygon(screen, tri_color, rect_pts)
+
+            # 3) Circles at each corner
+            for c in centers:
+                pygame.draw.circle(screen, tri_color, (int(c[0]), int(c[1])), r)
+
+            # 4) Outline: arcs at corners + straight lines between them
+            border_color = (40, 40, 40)
+            # Compute outward normal angle (pygame arc convention) for each edge
+            edge_angles = []
+            for i in range(3):
+                c1 = centers[i]
+                c2 = centers[(i + 1) % 3]
+                edx, edy = c2[0] - c1[0], c2[1] - c1[1]
+                length = (edx ** 2 + edy ** 2) ** 0.5
+                # Outward normal candidates (screen coords, y-down)
+                n1 = (-edy / length, edx / length)
+                n2 = (edy / length, -edx / length)
+                # Pick the one pointing away from centroid
+                mid_x, mid_y = (c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2
+                to_mid = (mid_x - cx_avg, mid_y - cy_avg)
+                nx, ny = n1 if n1[0] * to_mid[0] + n1[1] * to_mid[1] > 0 else n2
+                # Convert to pygame arc angle (math convention, y-up)
+                edge_angles.append(math.atan2(-ny, nx))
+
+            for i in range(3):
+                # Arc at corner i: from incoming edge normal to outgoing edge normal
+                start_angle = edge_angles[(i - 1) % 3]
+                stop_angle = edge_angles[i]
+                if stop_angle < start_angle:
+                    stop_angle += 2 * math.pi
+                arc_rect = pygame.Rect(int(centers[i][0]) - r, int(centers[i][1]) - r, 2 * r, 2 * r)
+                pygame.draw.arc(screen, border_color, arc_rect, start_angle, stop_angle, 2)
+
+                # Straight line for edge i
+                angle = edge_angles[i]
+                c1 = centers[i]
+                c2 = centers[(i + 1) % 3]
+                p1 = (int(c1[0] + r * math.cos(angle)), int(c1[1] - r * math.sin(angle)))
+                p2 = (int(c2[0] + r * math.cos(angle)), int(c2[1] - r * math.sin(angle)))
+                pygame.draw.line(screen, border_color, p1, p2, 2)
+
+            text_color = (255, 255, 255) if damage >= 100 else (0, 0, 0)
+            font = pygame.font.SysFont(self._font_name, 18)
+            text_surface = font.render(str(damage), True, text_color)
+            text_rect = text_surface.get_rect(center=(int(cx_avg + h // 9), tri_cy))
+            screen.blit(text_surface, text_rect)
 
     def _draw_back_row(self, screen: pygame.Surface, back_slots: list[BackHolomemSlot],
                        zone_x: int, zone_y: int, zone_width: int, zone_height: int, is_player: bool):
@@ -1341,6 +1445,19 @@ class GameDisplay:
                 self._flip_board_card()
             elif result == "view_stack":
                 self._open_stack_peek()
+            elif result == "damage":
+                self._menu_manager.open_board_damage_input()
+            elif result == "board_damage_confirm":
+                self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_DAMAGE_INPUT)
+                self._menu_manager.close_group(MenuId.BOARD_MENU)
+            elif result == "reset_damage":
+                ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
+                if ctx and ctx.slot_name and ctx.zone:
+                    slot_data = self._board_mode_handler.get_slot_data(
+                        ctx.slot_name, ctx.zone, back_index=ctx.back_index)
+                    if slot_data:
+                        slot_data["damage"] = 0
+                self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result == "to_archive":
                 self._move_to_archive()
             elif result == "to_hand":
@@ -1401,12 +1518,21 @@ class GameDisplay:
             click_result = self._handle_board_click(x, y)
             if click_result:
                 if click_result.is_card:
-                    # If clicking on already-selected player's card, open board menu
-                    if (click_result.card is self.selected_card and
-                        not click_result.is_opponent and
-                        click_result.slot != "oshi"):  # Can't move oshi
-                        self._open_board_menu((x + 10, y + 10), click_result.slot, click_result.zone,
-                                             back_index=click_result.back_index)
+                    if click_result.card is self.selected_card:
+                        if not click_result.is_opponent and click_result.slot != "oshi":
+                            # Re-click on player's card: open board menu
+                            self._open_board_menu((x + 10, y + 10), click_result.slot, click_result.zone,
+                                                 back_index=click_result.back_index)
+                        elif click_result.is_opponent:
+                            # Re-click on opponent's card: show stacked cards if any
+                            slot_data = self._board_mode_handler.get_slot_data(
+                                click_result.slot, click_result.zone,
+                                back_index=click_result.back_index)
+                            if slot_data:
+                                stacked = slot_data.get("stacked_cards", Deck()).copy()
+                                stacked.add_to_top(slot_data.get("attached_supports", Deck()))
+                                if stacked:
+                                    self.enter_peek_mode(stacked.cards, "stack")
                         return
                     self.selected_card = click_result.card
                     self.selected_card_hidden = click_result.is_opponent and not click_result.face_up

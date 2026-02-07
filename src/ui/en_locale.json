@@ -89,5 +89,7 @@
     "play_support": "Use",
     "power_archive": "Archive",
     "peek_deck": "Peek Top",
-    "shuffle": "Shuffle"
+    "shuffle": "Shuffle",
+    "damage": "Damage",
+    "reset_damage": "Reset HP"
 }

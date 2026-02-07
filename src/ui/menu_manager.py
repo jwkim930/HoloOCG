@@ -29,7 +29,7 @@ class MenuManager:
     # Parent-child relationships for close_group
     _CHILDREN: dict[MenuId, list[MenuId]] = {
         MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT],
-        MenuId.BOARD_MENU: [MenuId.STACK_MENU],
+        MenuId.BOARD_MENU: [MenuId.STACK_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT],
         MenuId.SUPPORT_MENU: [MenuId.SUPPORT_SUBMENU],
         MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
         MenuId.ARCHIVE_MENU: [MenuId.ARCHIVE_SUBMENU],
@@ -44,7 +44,8 @@ class MenuManager:
     _INPUT_MENUS = [
         MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
         MenuId.HOLO_POWER_MENU,
-        MenuId.CHEER_MENU_INPUT
+        MenuId.CHEER_MENU_INPUT,
+        MenuId.BOARD_MENU_DAMAGE_INPUT
     ]
 
     # Confirm action strings returned by handle_menu_click for input menus
@@ -53,6 +54,7 @@ class MenuManager:
         MenuId.DECK_DROPDOWN_PEEK_INPUT: "peek_deck_confirm",
         MenuId.HOLO_POWER_MENU: "holo_power_archive_confirm",
         MenuId.CHEER_MENU_INPUT: "cheer_to_life_confirm",
+        MenuId.BOARD_MENU_DAMAGE_INPUT: "board_damage_confirm",
     }
 
     # Draw order (z-order)
@@ -61,7 +63,7 @@ class MenuManager:
         MenuId.PEEK_DECK_CONTEXT_MENU,
         MenuId.HOLO_POWER_MENU,
         MenuId.HAND_MENU,
-        MenuId.BOARD_MENU, MenuId.STACK_MENU,
+        MenuId.BOARD_MENU, MenuId.STACK_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT,
         MenuId.SUPPORT_MENU, MenuId.SUPPORT_SUBMENU,
         MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
         MenuId.ARCHIVE_MENU, MenuId.ARCHIVE_SUBMENU,
@@ -95,6 +97,7 @@ class MenuManager:
                 MenuConfig(width=180), self._t,
                 display_func=lambda card: self._get_card_display_name(card)
             ),
+            MenuId.BOARD_MENU_DAMAGE_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.SUPPORT_MENU: ContextMenu(MenuConfig(), self._t),
@@ -222,6 +225,14 @@ class MenuManager:
             self._engine.board.player_zone.move_holo_power_to_archive(count)
         elif menu_id == MenuId.CHEER_MENU_INPUT:
             self._engine.board.player_zone.add_cheer_to_life(count)
+        elif menu_id == MenuId.BOARD_MENU_DAMAGE_INPUT:
+            ctx = self._menus[MenuId.BOARD_MENU].context
+            if ctx and ctx.slot_name and ctx.zone:
+                from src.ui.board_modes import BoardModeHandler
+                slot_data = BoardModeHandler.get_slot_data(
+                    ctx.slot_name, ctx.zone, back_index=ctx.back_index)
+                if slot_data:
+                    slot_data["damage"] = slot_data.get("damage", 0) + count
 
     # ========== Drawing ==========
 
@@ -280,6 +291,8 @@ class MenuManager:
             MenuButton("move", "move", (70, 100, 130), (100, 130, 160)),
             MenuButton("flip", "flip", (100, 100, 70), (130, 130, 100)),
             MenuButton("view_stack", "view_stack", (100, 80, 120), (130, 110, 150), visible=has_stack),
+            MenuButton("damage", "damage", (130, 70, 70), (160, 100, 100)),
+            MenuButton("reset_damage", "reset_damage", (70, 130, 70), (100, 160, 100)),
             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
             MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
         ]
@@ -295,6 +308,12 @@ class MenuManager:
         menu = self._menus[MenuId.STACK_MENU]
         if isinstance(menu, DynamicListMenu):
             menu.open_with_items(pos, stacked_cards.cards)
+
+    def open_board_damage_input(self):
+        """Open the damage input submenu."""
+        menu_rect = self._menus[MenuId.BOARD_MENU].get_menu_rect()
+        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
+        self._menus[MenuId.BOARD_MENU_DAMAGE_INPUT].open_with_input(pos, "damage")
 
     def open_support_menu(self, pos: tuple[int, int], cards: Deck, is_opponent: bool = False):
         """Open the support in effect menu."""

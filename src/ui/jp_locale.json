@@ -89,5 +89,7 @@
     "play_support": "発動",
     "power_archive": "アーカイブする",
     "peek_deck": "上から見る",
-    "shuffle": "シャッフル"
+    "shuffle": "シャッフル",
+    "damage": "ダメージ",
+    "reset_damage": "HPリセット"
 }

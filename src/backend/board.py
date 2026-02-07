@@ -11,6 +11,7 @@ class HolomemSlot(TypedDict):
     attached_supports: Deck  # tool, mascot, fan cards
     face_up: bool
     stacked_cards: Deck
+    damage: int
 
 
 class BackHolomemSlot(HolomemSlot):
@@ -69,7 +70,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in center, got {value.card_type}")
-            self._center = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck())
+            self._center = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck(), damage=0)
 
     @property
     def collab(self) -> HolomemSlot | None:
@@ -86,7 +87,7 @@ class PlayerZone:
             # it's a Card
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in collab, got {value.card_type}")
-            self._collab = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck())
+            self._collab = HolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck(), damage=0)
 
     @property
     def back(self) -> list[BackHolomemSlot]:
@@ -114,7 +115,7 @@ class PlayerZone:
         if isinstance(value, Card):
             if value.card_type != "holomem":
                 raise ValueError(f"only holomem cards can be placed in back row, got {value.card_type}")
-            value = BackHolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck(), resting=resting)
+            value = BackHolomemSlot(card=value, attached_cheers=Deck(), attached_supports=Deck(), face_up=True, stacked_cards=Deck(), damage=0, resting=resting)
         if isinstance(value, dict) and "resting" in value.keys():
             if "resting" in value.keys():
                 # it's BackHolomemSlot
