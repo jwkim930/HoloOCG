@@ -94,5 +94,6 @@
     "reset_damage": "Reset HP",
     "to_deck_bottom": "To Deck Bottom",
     "rest": "Rest",
-    "wake": "Wake"
+    "wake": "Wake",
+    "loading_cards": "Loading cards..."
 }

@@ -103,7 +103,7 @@ class DeckBuilder:
         "fan": 5,
     }
 
-    def __init__(self, screen: pygame.Surface, lang: str):
+    def __init__(self, screen: pygame.Surface, lang: str, progress_callback=None):
         self.screen = screen
         self.lang = lang
         self._load_locale()
@@ -113,7 +113,7 @@ class DeckBuilder:
 
         # Card catalog
         self.all_cards: list[Card] = []
-        self._load_all_cards()
+        self._load_all_cards(progress_callback)
 
         # Search state (must be before _apply_filter)
         self._search_text: str = ""
@@ -198,11 +198,20 @@ class DeckBuilder:
         self._card_back = pygame.image.load(card_back_path).convert_alpha()
         self._cheer_back = pygame.image.load(cheer_back_path).convert_alpha()
 
-    def _load_all_cards(self):
+    def _load_all_cards(self, progress_callback=None):
         """Load all cards from data/cards/ subdirectories."""
         cards_root = os.path.join(ROOT_DIR, "data", "cards")
         subdirs = ["oshi", "cheer", "debut", "1st", "2nd", "spot", "support"]
 
+        # Pre-count total files for progress tracking
+        total_files = 0
+        if progress_callback:
+            for subdir in subdirs:
+                subdir_path = os.path.join(cards_root, subdir)
+                if os.path.isdir(subdir_path):
+                    total_files += sum(1 for f in os.listdir(subdir_path) if f.endswith(".json"))
+
+        loaded_count = 0
         for subdir in subdirs:
             subdir_path = os.path.join(cards_root, subdir)
             if not os.path.isdir(subdir_path):
@@ -224,7 +233,11 @@ class DeckBuilder:
                         card = Card(card_id, rarity, cardset, self.lang)
                         self.all_cards.append(card)
                     except (ValueError, json.JSONDecodeError):
-                        continue
+                        pass
+
+                    loaded_count += 1
+                    if progress_callback and total_files > 0:
+                        progress_callback(loaded_count, total_files)
 
     def _apply_filter(self):
         """Filter cards based on current filter, search text, and sort option."""

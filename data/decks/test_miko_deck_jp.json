@@ -11,7 +11,7 @@
       "id": "hBP03-025",
       "rarity": "C",
       "cardset": "ブースターパック「エリートスパーク」",
-      "count": 4
+      "count": 6
     },
     {
       "id": "hBP03-026",
@@ -62,28 +62,22 @@
       "count": 4
     },
     {
-      "id": "hBP03-031",
-      "rarity": "C",
-      "cardset": "ブースターパック「エリートスパーク」",
-      "count": 4
-    },
-    {
-      "id": "hBP03-032",
-      "rarity": "S",
-      "cardset": "ブースターパック「エリートスパーク」",
-      "count": 4
-    },
-    {
-      "id": "hBP03-034",
-      "rarity": "UR",
-      "cardset": "ブースターパック「エリートスパーク」",
-      "count": 4
-    },
-    {
       "id": "hBP03-085",
       "rarity": "S",
       "cardset": "ブースターパック「エリートスパーク」",
-      "count": 2
+      "count": 4
+    },
+    {
+      "id": "hBP03-095",
+      "rarity": "S",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hBP03-092",
+      "rarity": "S",
+      "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
     }
   ],
   "cheer": [

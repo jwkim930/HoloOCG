@@ -94,5 +94,6 @@
     "reset_damage": "HPリセット",
     "to_deck_bottom": "デッキの下へ",
     "rest": "お休み",
-    "wake": "復帰"
+    "wake": "復帰",
+    "loading_cards": "カードを読み込んでいます"
 }

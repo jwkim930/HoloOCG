@@ -65,7 +65,12 @@ class DeckBuild:
         card_id = card.data.get("id", "")
         if self.main_count() >= 50:
             return False
-        if self.get_main_card_count(card_id) >= 4:
+        # check extra text for limit override
+        if "en" in card.data:
+            no_limit = "anynumber" in "".join(card.data["en"].get("extra", "").split()).lower()
+        else:
+            no_limit = "何枚でも" in card.data["jp"].get("extra", "")
+        if not no_limit and self.get_main_card_count(card_id) >= 4:
             return False
 
         # Find existing entry or create new one

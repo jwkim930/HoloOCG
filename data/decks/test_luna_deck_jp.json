@@ -11,35 +11,35 @@
       "id": "hBP03-009",
       "rarity": "C",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
-      "count": 4
+      "count": 11
     },
     {
       "id": "hBP03-010",
-      "rarity": "U",
+      "rarity": "S",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
       "count": 4
     },
     {
       "id": "hBP03-011",
-      "rarity": "C",
+      "rarity": "S",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
       "count": 4
     },
     {
       "id": "hBP03-012",
-      "rarity": "U",
+      "rarity": "S",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
       "count": 4
     },
     {
       "id": "hBP03-014",
-      "rarity": "RR",
+      "rarity": "UR",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
       "count": 4
     },
     {
       "id": "hBP03-013",
-      "rarity": "R",
+      "rarity": "SR",
       "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
       "count": 4
     },
@@ -56,34 +56,22 @@
       "count": 4
     },
     {
-      "id": "hBP03-094",
-      "rarity": "U",
-      "cardset": "ブースターパック「エリートスパーク」",
-      "count": 4
-    },
-    {
-      "id": "hBP03-067",
-      "rarity": "C",
-      "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
-      "count": 4
-    },
-    {
-      "id": "hBP03-070",
-      "rarity": "U",
-      "cardset": "【使用可能カード】エントリーカップ「アヤカシヴァーミリオン」",
-      "count": 4
-    },
-    {
       "id": "hBP03-088",
-      "rarity": "U",
+      "rarity": "S",
       "cardset": "ブースターパック「エリートスパーク」",
+      "count": 4
+    },
+    {
+      "id": "hSD01-017",
+      "rarity": "P",
+      "cardset": "PRカード",
       "count": 4
     },
     {
       "id": "hBP03-090",
-      "rarity": "U",
+      "rarity": "S",
       "cardset": "ブースターパック「エリートスパーク」",
-      "count": 2
+      "count": 3
     }
   ],
   "cheer": [

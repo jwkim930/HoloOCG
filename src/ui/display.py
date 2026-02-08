@@ -1694,13 +1694,49 @@ class GameDisplay:
                 self.selected_pile_cards = None
                 return
 
+    def _draw_loading_screen(self, screen: pygame.Surface, current: int, total: int):
+        """Draw a loading screen with progress bar during deck builder initialization."""
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                raise SystemExit
+
+        screen.fill((30, 30, 40))
+
+        # Loading text
+        loading_text = self._font.render(self._t("loading_cards"), True, (255, 255, 255))
+        text_rect = loading_text.get_rect(center=(self.WINDOW_SIZE_X // 2, self.WINDOW_SIZE_Y // 2 - 50))
+        screen.blit(loading_text, text_rect)
+
+        # Progress count
+        progress_text = self._small_font.render(f"{current}/{total}", True, (180, 180, 180))
+        progress_rect = progress_text.get_rect(center=(self.WINDOW_SIZE_X // 2, self.WINDOW_SIZE_Y // 2 + 10))
+        screen.blit(progress_text, progress_rect)
+
+        # Progress bar
+        bar_width = 400
+        bar_height = 20
+        bar_x = (self.WINDOW_SIZE_X - bar_width) // 2
+        bar_y = self.WINDOW_SIZE_Y // 2 + 40
+
+        pygame.draw.rect(screen, (60, 60, 70), (bar_x, bar_y, bar_width, bar_height))
+        pygame.draw.rect(screen, (100, 100, 120), (bar_x, bar_y, bar_width, bar_height), 2)
+
+        if total > 0:
+            fill_width = int((current / total) * (bar_width - 4))
+            pygame.draw.rect(screen, (100, 160, 255), (bar_x + 2, bar_y + 2, fill_width, bar_height - 4))
+
+        pygame.display.update()
+
     def _handle_menu_action(self, action: str):
         """Handle menu button action."""
         if action == "start_game":
             self._deck_selector = DeckSelector(self.lang)
             self._state = GameState.DECK_SELECT
         elif action == "build_deck":
-            self._deck_builder = DeckBuilder(None, self.lang)  # screen set later
+            screen = pygame.display.get_surface()
+            loading_callback = lambda cur, tot: self._draw_loading_screen(screen, cur, tot)
+            self._deck_builder = DeckBuilder(screen, self.lang, progress_callback=loading_callback)
             self._state = GameState.DECK_BUILDER
         elif action == "language":
             # Toggle between EN and JP
