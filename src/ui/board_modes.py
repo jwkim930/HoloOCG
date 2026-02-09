@@ -6,8 +6,10 @@ import pygame
 if TYPE_CHECKING:
     from src.ui.display import GameDisplay
 
+from src.backend.actions import GameAction, ActionParams
 from src.backend.board import PlayerZone, HolomemSlot, BackHolomemSlot
 from src.backend.cards import Card, Deck
+from src.backend.network import ConnectionState
 from src.ui.menu_manager import MenuManager, MenuId
 
 
@@ -48,6 +50,10 @@ class BoardModeHandler:
         self._support_attach_mode: bool = False
         self._support_attach_card: Optional[Card] = None
         self._support_source: Optional[Deck] = None
+
+    def _dispatch(self, action: GameAction):
+        """Delegate to display's dispatcher."""
+        self._display._dispatch(action)
 
     # ========== Mode State Properties ==========
 
@@ -156,8 +162,8 @@ class BoardModeHandler:
         """Enter cheer attachment mode.
 
         Args:
-            card: The cheer card to attach. If None, pops from cheer deck.
-            source: The list the card resides in (removed on attach).
+            card: The cheer card to attach. If None, peeks from cheer deck.
+            source: The deck the card resides in (dispatcher handles removal on attach).
                     If None and card is None, defaults to cheer deck.
         """
         zone = self._display.engine.board.player_zone
@@ -167,16 +173,12 @@ class BoardModeHandler:
         else:
             if not zone.cheer_deck:
                 return
-            self._cheer_card = zone.cheer_deck.draw()[0]
+            self._cheer_card = zone.cheer_deck.peek()[0]
             self._cheer_source = zone.cheer_deck
         self._cheer_mode = True
 
     def exit_cheer_mode(self):
-        """Exit cheer attachment mode, returning card to source if cancelled."""
-        if self._cheer_card and self._cheer_source is not None:
-            # Only return if card was removed from source (e.g. drawn from cheer deck)
-            if self._cheer_card not in self._cheer_source.cards:
-                self._cheer_source.add_to_top([self._cheer_card])
+        """Exit cheer attachment mode. Card is still in its source (not pre-removed)."""
         self._cheer_mode = False
         self._cheer_card = None
         self._cheer_source = None
@@ -278,15 +280,19 @@ class BoardModeHandler:
         if not self.can_bloom_onto(slot):
             return False
 
-        # Stack the old card under the new one
-        old_card = slot["card"]
-        slot.get("stacked_cards", Deck()).add_to_bottom([old_card])
+        zone = self._display.engine.board.player_zone
+        target_slot_name = self.find_slot_name(slot, zone)
+        target_back_index = None
+        if target_slot_name == "back":
+            for i, s in enumerate(zone.back):
+                if s is slot:
+                    target_back_index = i
+                    break
 
-        # Replace with new card
-        slot["card"] = self._bloom_card
-
-        # Remove bloom card from hand
-        self._display.engine.player.hand.remove(self._bloom_card)
+        self._dispatch(GameAction("bloom", ActionParams(
+            uid=self._bloom_card.uid,
+            target_slot=target_slot_name,
+            target_back_index=target_back_index)))
         self.exit_bloom_mode()
         self._display.selected_card = None
         return True
@@ -315,15 +321,10 @@ class BoardModeHandler:
         if not self.can_move_onto(dest_slot):
             return False
 
-        source_data = self.get_slot_data(self._move_source_slot, self._move_source_zone,
-                                         back_index=self._move_source_back_index)
-
-        # Remove from source
-        self.set_slot_data(self._move_source_slot, self._move_source_zone, None,
-                           back_index=self._move_source_back_index)
-
-        # Add to destination
-        self.set_slot_data(dest_slot, self._move_source_zone, source_data)
+        self._dispatch(GameAction("move_holomem", ActionParams(
+            source_slot=self._move_source_slot,
+            source_back_index=self._move_source_back_index,
+            dest_slot=dest_slot)))
 
         self.exit_move_mode()
         self._display.selected_card = None
@@ -333,10 +334,20 @@ class BoardModeHandler:
         """Attach the cheer card to a holomem slot."""
         if not self._cheer_card or not slot_data:
             return False
-        # Remove from source if still there (e.g. archive)
-        if self._cheer_source is not None:
-            self._cheer_source.remove(self._cheer_card)
-        PlayerZone.attach_cheer(slot_data, self._cheer_card)
+
+        zone = self._display.engine.board.player_zone
+        target_slot_name = self.find_slot_name(slot_data, zone)
+        target_back_index = None
+        if target_slot_name == "back":
+            for i, s in enumerate(zone.back):
+                if s is slot_data:
+                    target_back_index = i
+                    break
+
+        self._dispatch(GameAction("attach_cheer", ActionParams(
+            uid=self._cheer_card.uid,
+            target_slot=target_slot_name,
+            target_back_index=target_back_index)))
         self._cheer_card = None
         self._cheer_source = None
         self._cheer_mode = False
@@ -350,19 +361,34 @@ class BoardModeHandler:
         if not PlayerZone.can_attach_support(slot, self._support_attach_card):
             return False
 
-        # Remove from source pile and attach to holomem
-        card = self._support_attach_card
-        if self._support_source is not None:
-            removed = self._support_source.remove(card)
-            if removed is None:
-                return False
-            PlayerZone.attach_support(slot, removed)
-            self.exit_support_attach_mode()
-            self._display.selected_card = None
-            self._display.selected_pile = None
-            self._display.selected_pile_cards = None
-            return True
-        return False
+        if self._support_source is None:
+            return False
+
+        zone = self._display.engine.board.player_zone
+        target_slot_name = self.find_slot_name(slot, zone)
+        target_back_index = None
+        if target_slot_name == "back":
+            for i, s in enumerate(zone.back):
+                if s is slot:
+                    target_back_index = i
+                    break
+
+        self._dispatch(GameAction("attach_support", ActionParams(
+            uid=self._support_attach_card.uid,
+            target_slot=target_slot_name,
+            target_back_index=target_back_index)))
+        self.exit_support_attach_mode()
+        self._display.selected_card = None
+        self._display.selected_pile = None
+        self._display.selected_pile_cards = None
+        return True
+
+    def _send_peek_notification(self, locale_key: str):
+        """Send a peek notification to the opponent."""
+        net = self._display._network
+        if net and net.state == ConnectionState.IN_GAME:
+            label = self._display._t(locale_key)
+            net.send_message({"type": "peek", "source": label})
 
     def view_cheer_top(self):
         """View the top card of the cheer deck in the info panel."""
@@ -371,6 +397,7 @@ class BoardModeHandler:
             return
         self._display.selected_card = zone.cheer_deck.peek()[0]
         self._display.selected_card_hidden = False
+        self._send_peek_notification("pile_cheer_deck")
 
     def view_life_top(self):
         """View the top card of the LIFE pile in the info panel"""
@@ -379,6 +406,7 @@ class BoardModeHandler:
             return
         self._display.selected_card = zone.life.peek()[0]
         self._display.selected_card_hidden = False
+        self._send_peek_notification("pile_life")
 
     def place_card_on_zone(self, slot: str, zone: PlayerZone) -> bool:
         """Place a card from placement mode onto the board."""
@@ -392,25 +420,14 @@ class BoardModeHandler:
             if level not in ("debut", "spot"):
                 return False
 
-        # Create slot data
-        slot_data = BackHolomemSlot(
-            card=card, attached_cheers=Deck(), attached_supports=Deck(),
-            face_up=self._placement_face_up, stacked_cards=Deck(), resting=False
-        )
-
         if slot == "center":
             if zone.center is not None:
                 return False  # Center already occupied
-            zone.center = slot_data
-        elif slot == "back":
-            # Append to back row
-            zone.add_to_back(slot_data)
-        else:
+        elif slot != "back":
             return False  # Invalid slot
 
-        # Remove card from source
-        if self._placement_source is not None:
-            self._placement_source.remove(card)
+        self._dispatch(GameAction("place_holomem", ActionParams(
+            uid=card.uid, slot=slot, face_up=self._placement_face_up)))
         self.exit_placement_mode()
         self._display.selected_card = None
         return True

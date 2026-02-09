@@ -6,7 +6,12 @@ from typing import Self
 from definitions import ROOT_DIR
 
 class Card:
+    _next_uid: int = 0
+
     def __init__(self, card_id: str, rarity: str, cardset: str, image_lang: str = ""):
+        self.uid: int = Card._next_uid
+        Card._next_uid += 1
+
         data = None
         walk_root = os.path.join(ROOT_DIR, "data", "cards")
         for dirpath, dirnames, filenames in os.walk(walk_root):
@@ -22,9 +27,16 @@ class Card:
         self.image_lang: str = image_lang
         self.card_type: str = data.get("type", "")  # oshi, holomem, support, cheer
 
+    @classmethod
+    def reset_uid_counter(cls):
+        """Reset the UID counter. Called before network deck construction."""
+        cls._next_uid = 0
+
     def copy(self) -> "Card":
-        """Create a copy of this card (shares the same data dict)."""
+        """Create a copy of this card (shares the same data dict, gets new uid)."""
         new_card = object.__new__(Card)
+        new_card.uid = Card._next_uid
+        Card._next_uid += 1
         new_card.data = self.data
         new_card.rarity = self.rarity
         new_card.cardset = self.cardset
@@ -132,6 +144,13 @@ class Deck:
         to_return = list(self._cards)
         self._cards.clear()
         return to_return
+
+    def find_by_uid(self, uid: int) -> Card | None:
+        """Find a card in the deck by its unique instance ID."""
+        for card in self._cards:
+            if card.uid == uid:
+                return card
+        return None
 
     def __len__(self) -> int:
         return len(self._cards)

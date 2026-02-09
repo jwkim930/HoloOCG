@@ -4,7 +4,7 @@ from typing import Optional
 
 import pygame
 
-from definitions import ROOT_DIR
+from definitions import ROOT_DIR, FONT_NAME
 from src.backend.cards import Card
 from src.ui.display_util import render_text_fit, render_text_wrapped, find_consistent_font_size
 
@@ -49,11 +49,10 @@ class CardInfoPanel:
         self._card: Optional[Card] = None
 
         # Fonts
-        self._font_name = "Meiryo"
         self._font_size = 32
         self._small_font_size = 24
-        self._font = pygame.font.SysFont(self._font_name, self._font_size)
-        self._small_font = pygame.font.SysFont(self._font_name, self._small_font_size)
+        self._font = pygame.font.SysFont(FONT_NAME, self._font_size)
+        self._small_font = pygame.font.SysFont(FONT_NAME, self._small_font_size)
 
         # Load locale
         self._load_locale()
@@ -193,14 +192,14 @@ class CardInfoPanel:
         color = data.get("color", "")
         name_color = self.COLOR_RGB_MAP.get(color, (0, 0, 0))
         name = lang_data.get("name", "Unknown")
-        name_text = render_text_fit(name, text_max_width, self._font_name, self._font_size, name_color)
+        name_text = render_text_fit(name, text_max_width, FONT_NAME, self._font_size, name_color)
         screen.blit(name_text, (info_x, y_offset))
         y_offset += 50
 
         # Card type
         card_type_key = data.get("type", "")
         card_type = self._t(f"type_{card_type_key}") if card_type_key else ""
-        type_text = render_text_fit(card_type, text_max_width, self._font_name, self._small_font_size, (80, 80, 80))
+        type_text = render_text_fit(card_type, text_max_width, FONT_NAME, self._small_font_size, (80, 80, 80))
         screen.blit(type_text, (info_x, y_offset))
         y_offset += 40
 
@@ -226,7 +225,7 @@ class CardInfoPanel:
             if effect:
                 available_height = panel_y + self.panel_height - y_offset - 10
                 effect_lines, effect_line_height = render_text_wrapped(
-                    effect, full_width, (60, 60, 60), self._font_name,
+                    effect, full_width, (60, 60, 60), FONT_NAME,
                     max_height=available_height, font_size=self._font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
@@ -237,7 +236,7 @@ class CardInfoPanel:
         """Draw holomem-specific header info. Returns new y_offset."""
         hp = data.get("hp", 0)
         level = data.get("level", "")
-        hp_text = render_text_fit(f"HP: {hp}  |  {level.capitalize()}", text_max_width, self._font_name, self._font_size, (0, 0, 0))
+        hp_text = render_text_fit(f"HP: {hp}  |  {level.capitalize()}", text_max_width, FONT_NAME, self._font_size, (0, 0, 0))
         screen.blit(hp_text, (info_x, y_offset))
         y_offset += 40
 
@@ -262,7 +261,7 @@ class CardInfoPanel:
         tags = [f"#{tag}" for tag in lang_data.get("tags", [])]
         if tags:
             tag_lines, tag_line_height = render_text_wrapped(
-                ', '.join(tags), text_max_width, (100, 100, 100), self._font_name, font_size=self._small_font_size)
+                ', '.join(tags), text_max_width, (100, 100, 100), FONT_NAME, font_size=self._small_font_size)
             for line_surface in tag_lines:
                 screen.blit(line_surface, (info_x, y_offset))
                 y_offset += tag_line_height
@@ -273,7 +272,7 @@ class CardInfoPanel:
                            text_max_width: int, data: dict) -> int:
         """Draw oshi-specific header info. Returns new y_offset."""
         life = data.get("life", 0)
-        life_text = render_text_fit(f"LIFE: {life}", text_max_width, self._font_name, self._small_font_size, (0, 0, 0))
+        life_text = render_text_fit(f"LIFE: {life}", text_max_width, FONT_NAME, self._small_font_size, (0, 0, 0))
         screen.blit(life_text, (info_x, y_offset))
         return y_offset + 40
 
@@ -283,10 +282,10 @@ class CardInfoPanel:
         subtype_key = data.get("subtype", "")
         subtype = self._t(f"subtype_{subtype_key}") if subtype_key else ""
         limited = self._t("limited") if data.get("limited") else ""
-        sub_text = render_text_fit(subtype, text_max_width, self._font_name, self._font_size, (80, 80, 80))
+        sub_text = render_text_fit(subtype, text_max_width, FONT_NAME, self._font_size, (80, 80, 80))
         screen.blit(sub_text, (info_x, y_offset))
         if limited:
-            limited_text = render_text_fit(limited, text_max_width, self._font_name, self._font_size, (150, 30, 30))
+            limited_text = render_text_fit(limited, text_max_width, FONT_NAME, self._font_size, (150, 30, 30))
             screen.blit(limited_text, (info_x, y_offset + self._font_size + 10))
         return y_offset + 80
 
@@ -324,12 +323,12 @@ class CardInfoPanel:
             test_surface = self._font.render(header, True, (0, 0, 0))
             if test_surface.get_width() > max_w:
                 for size in range(self._font_size - 2, 16, -2):
-                    font = pygame.font.SysFont(self._font_name, size)
+                    font = pygame.font.SysFont(FONT_NAME, size)
                     if all(font.size(h)[0] <= max_w for h, max_w in all_headers_with_widths):
                         header_font_size = size
                         break
                 break
-        header_font = pygame.font.SysFont(self._font_name, header_font_size)
+        header_font = pygame.font.SysFont(FONT_NAME, header_font_size)
 
         # Collect effects for consistent font size
         all_effects = []
@@ -342,7 +341,7 @@ class CardInfoPanel:
         header_height = header_font.get_linesize() + 5
         available_height = panel_y + self.panel_height - y_offset - 10
         effect_font_size = find_consistent_font_size(
-            all_effects, full_width, available_height, self._font_name, self._small_font_size,
+            all_effects, full_width, available_height, FONT_NAME, self._small_font_size,
             header_count=header_count, header_height=header_height, spacing=10)
 
         # Render keywords
@@ -356,7 +355,7 @@ class CardInfoPanel:
             kw_effect = kw.get("effect", "")
             if kw_effect:
                 effect_lines, effect_line_height = render_text_wrapped(
-                    kw_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
+                    kw_effect, full_width, (60, 60, 60), FONT_NAME, font_size=effect_font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
                     y_offset += effect_line_height
@@ -394,7 +393,7 @@ class CardInfoPanel:
             art_effect = lang_arts[i].get("effect", "") if i < len(lang_arts) else ""
             if art_effect:
                 effect_lines, effect_line_height = render_text_wrapped(
-                    art_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
+                    art_effect, full_width, (60, 60, 60), FONT_NAME, font_size=effect_font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
                     y_offset += effect_line_height
@@ -407,7 +406,7 @@ class CardInfoPanel:
             y_offset += header_height
 
             effect_lines, effect_line_height = render_text_wrapped(
-                extra, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
+                extra, full_width, (60, 60, 60), FONT_NAME, font_size=effect_font_size)
             for line_surface in effect_lines:
                 screen.blit(line_surface, (panel_x + 10, y_offset))
                 y_offset += effect_line_height
@@ -421,21 +420,21 @@ class CardInfoPanel:
         skill_effects = [skills.get(st, {}).get("effect", "") for st in ["oshi", "sp"]]
         available_height = panel_y + self.panel_height - y_offset - 10
         effect_font_size = find_consistent_font_size(
-            skill_effects, full_width, available_height, self._font_name, self._small_font_size,
+            skill_effects, full_width, available_height, FONT_NAME, self._small_font_size,
             header_count=2, header_height=45, spacing=10)
 
         for skill_type in ["oshi", "sp"]:
             skill = skills.get(skill_type, {})
             skill_name = skill.get("name", skill_type.upper())
             skill_power = skill_powers.get(skill_type, 0)
-            skill_header = render_text_fit(f"{skill_name} ({skill_power})", full_width, self._font_name, self._font_size, (0, 0, 0))
+            skill_header = render_text_fit(f"{skill_name} ({skill_power})", full_width, FONT_NAME, self._font_size, (0, 0, 0))
             screen.blit(skill_header, (panel_x + 10, y_offset))
             y_offset += 45
 
             skill_effect = skill.get("effect", "")
             if skill_effect:
                 effect_lines, effect_line_height = render_text_wrapped(
-                    skill_effect, full_width, (60, 60, 60), self._font_name, font_size=effect_font_size)
+                    skill_effect, full_width, (60, 60, 60), FONT_NAME, font_size=effect_font_size)
                 for line_surface in effect_lines:
                     screen.blit(line_surface, (panel_x + 10, y_offset))
                     y_offset += effect_line_height

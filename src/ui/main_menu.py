@@ -4,15 +4,12 @@ from typing import Optional
 
 import pygame
 
-from definitions import ROOT_DIR
+from definitions import ROOT_DIR, WINDOW_WIDTH, WINDOW_HEIGHT, FONT_NAME
 from src.ui.display_util import render_text_fit
 
 
 class MainMenu:
     """Main menu UI for the game."""
-
-    WINDOW_WIDTH = 1920
-    WINDOW_HEIGHT = 1080
 
     def __init__(self, lang: str):
         self.lang = lang
@@ -23,9 +20,8 @@ class MainMenu:
 
         # Cached assets
         self._logo: Optional[pygame.Surface] = None
-        self._font_name = "Meiryo"
         self._font_size = 40
-        self._font = pygame.font.SysFont(self._font_name, self._font_size)
+        self._font = pygame.font.SysFont(FONT_NAME, self._font_size)
 
         self._load_assets()
 
@@ -72,7 +68,7 @@ class MainMenu:
             scaled_width = int(self._logo.get_width() * logo_scale)
             scaled_height = int(self._logo.get_height() * logo_scale)
             scaled_logo = pygame.transform.scale(self._logo, (scaled_width, scaled_height))
-            logo_x = (self.WINDOW_WIDTH - scaled_width) // 2
+            logo_x = (WINDOW_WIDTH - scaled_width) // 2
             logo_y = 100
             screen.blit(scaled_logo, (logo_x, logo_y))
 
@@ -80,7 +76,7 @@ class MainMenu:
         button_width = 300
         button_height = 60
         button_spacing = 20
-        button_x = (self.WINDOW_WIDTH - button_width) // 2
+        button_x = (WINDOW_WIDTH - button_width) // 2
         start_y = 550
 
         buttons = [
@@ -100,6 +96,6 @@ class MainMenu:
             pygame.draw.rect(screen, (100, 100, 120), button_rect, 2)
 
             # Draw button text
-            text = render_text_fit(label, button_width - 20, self._font_name, self._font_size, (255, 255, 255))
+            text = render_text_fit(label, button_width - 20, FONT_NAME, self._font_size, (255, 255, 255))
             text_rect = text.get_rect(center=button_rect.center)
             screen.blit(text, text_rect)

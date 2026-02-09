@@ -5,6 +5,7 @@ from enum import Enum, auto
 from typing import Callable, Optional
 import pygame
 
+from definitions import FONT_NAME
 from src.backend.board import PlayerZone
 from src.backend.cards import Card, Deck
 from src.ui.display_util import render_text_fit
@@ -41,7 +42,7 @@ class MenuConfig:
     width: int = 140
     row_height: int = 36
     padding: int = 5
-    font_name: str = "Meiryo"
+    font_name: str = FONT_NAME
     font_size: int = 22
     bg_color: tuple[int, int, int] = (50, 50, 60)
     border_color: tuple[int, int, int] = (90, 90, 100)

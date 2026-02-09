@@ -26,10 +26,10 @@ class GameEngine:
             self.current_turn = self.player
 
         if self.test_mode:
-            self._swap_players()
+            self.swap_players()
 
-    def _swap_players(self) -> None:
-        """Swap player and opponent (for test mode)."""
+    def swap_players(self) -> None:
+        """Swap player and opponent perspectives (for test mode and network action replay)."""
         self.player, self.opponent = self.opponent, self.player
         self.board.player_zone, self.board.opponent_zone = (
             self.board.opponent_zone, self.board.player_zone

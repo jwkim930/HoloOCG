@@ -6,6 +6,7 @@ import pygame
 if TYPE_CHECKING:
     from src.ui.display import GameDisplay
 
+from src.backend.actions import GameAction, ActionParams
 from src.backend.board import PlayerZone
 from src.backend.cards import Card, Deck
 from src.backend.engine import GameEngine
@@ -185,22 +186,19 @@ class MenuManager:
         if count <= 0:
             return
         if menu_id == MenuId.DECK_DROPDOWN_DRAW_INPUT:
-            self._engine.draw_cards(count)
+            display._dispatch(GameAction("draw_cards", ActionParams(count=count)))
         elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
             to_peek = int(self.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
             display.enter_peek_mode(display.engine.board.player_zone.main_deck.peek(to_peek), "deck")
         elif menu_id == MenuId.HOLO_POWER_MENU:
-            self._engine.board.player_zone.move_holo_power_to_archive(count)
+            display._dispatch(GameAction("holo_power_to_archive", ActionParams(count=count)))
         elif menu_id == MenuId.CHEER_MENU_INPUT:
-            self._engine.board.player_zone.add_cheer_to_life(count)
+            display._dispatch(GameAction("cheer_to_life", ActionParams(count=count)))
         elif menu_id == MenuId.BOARD_MENU_DAMAGE_INPUT:
             ctx = self._menus[MenuId.BOARD_MENU].context
             if ctx and ctx.slot_name and ctx.zone:
-                from src.ui.board_modes import BoardModeHandler
-                slot_data = BoardModeHandler.get_slot_data(
-                    ctx.slot_name, ctx.zone, back_index=ctx.back_index)
-                if slot_data:
-                    slot_data["damage"] = slot_data.get("damage", 0) + count
+                display._dispatch(GameAction("damage", ActionParams(
+                    slot=ctx.slot_name, back_index=ctx.back_index, amount=count)))
 
     # ========== Drawing ==========
 

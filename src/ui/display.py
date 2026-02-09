@@ -8,11 +8,14 @@ import ctypes
 
 import pygame
 
-from definitions import ROOT_DIR
+from definitions import ROOT_DIR, WINDOW_WIDTH, WINDOW_HEIGHT, FONT_NAME
+from src.backend.actions import GameAction, ActionParams, ActionDispatcher
 from src.backend.cards import Card, Deck
 from src.backend.board import Board, PlayerZone, HolomemSlot, BackHolomemSlot
 from src.backend.engine import GameEngine
+from src.backend.network import NetworkManager, ConnectionState
 from src.ui.card_info_panel import CardInfoPanel
+from src.ui.connection_screen import ConnectionScreen
 from src.ui.deck_builder import DeckBuilder
 from src.ui.deck_selector import DeckSelector
 from src.ui.main_menu import MainMenu
@@ -25,6 +28,7 @@ from src.ui.menu_manager import MenuManager
 class GameState(Enum):
     """Current state of the game display."""
     MENU = auto()
+    CONNECTION = auto()
     DECK_SELECT = auto()
     GAME = auto()
     DECK_BUILDER = auto()
@@ -68,9 +72,7 @@ class BoardClickResult:
 
 class GameDisplay:
     # layout constants
-    WINDOW_SIZE_X = 1920
-    WINDOW_SIZE_Y = 1080
-    BOARD_WIDTH = WINDOW_SIZE_Y
+    BOARD_WIDTH = WINDOW_HEIGHT
     BOARD_HALF_HEIGHT = BOARD_WIDTH // 2
     HAND_HEIGHT = 225
     HAND_CARD_WIDTH = 140
@@ -109,8 +111,8 @@ class GameDisplay:
         if fps <= 0:
             raise ValueError("nonpositive fps")
         self.engine = engine
-        self.width = self.WINDOW_SIZE_X
-        self.height = self.WINDOW_SIZE_Y
+        self.width = WINDOW_WIDTH
+        self.height = WINDOW_HEIGHT
         self.lang = engine.player.lang
         self.fps = fps
 
@@ -130,6 +132,15 @@ class GameDisplay:
         self._main_menu: Optional[MainMenu] = None
         self._deck_builder: Optional[DeckBuilder] = None
         self._deck_selector: Optional[DeckSelector] = None
+        self._connection_screen: Optional[ConnectionScreen] = None
+
+        # Network / action dispatch
+        self._network: Optional[NetworkManager] = None
+        self._dispatcher = ActionDispatcher(engine)
+
+        # Opponent action notification
+        self._opponent_notification: str = ""
+        self._opponent_notification_timer: float = 0.0
 
         # calculated dimensions
         self.panel_width = self.width - self.BOARD_WIDTH
@@ -183,6 +194,114 @@ class GameDisplay:
             text = text.format(**kwargs)
         return text
 
+    # ========== Network / Dispatch ==========
+
+    # action_type -> locale key (uses new action_* keys for ambiguous ones, existing keys otherwise)
+    _ACTION_LOCALE_MAP = {
+        "hand_to_deck": "action_hand_to_deck",
+        "all_hand_to_deck": "all_to_deck",
+        "hand_to_archive": "action_hand_to_archive",
+        "play_support": "action_play_support",
+        "support_to_archive": "to_archive",
+        "archive_to_support_in_effect": "to_stage",
+        "slot_to_archive": "action_slot_to_archive",
+        "slot_to_hand": "action_slot_to_hand",
+        "flip_card": "flip",
+        "deck_peek_to_hand": "action_deck_to_hand",
+        "archive_to_hand": "action_archive_to_hand",
+        "stack_to_hand": "action_stack_to_hand",
+        "deck_peek_to_archive": "action_deck_to_archive",
+        "stack_to_archive": "action_stack_to_archive",
+        "deck_peek_to_bottom": "to_deck_bottom",
+        "archive_to_deck": "action_archive_to_deck",
+        "stack_to_deck": "action_stack_to_deck",
+        "draw_cards": "action_draw",
+        "shuffle_deck": "shuffle",
+        "deck_to_holo_power": "to_holo_power",
+        "reset_damage": "reset_damage",
+        "rest_wake": "rest",
+        "life_to_deck": "to_deck",
+        "switch_turn": "turn_end",
+        "bloom": "bloom",
+        "move_holomem": "move",
+        "attach_cheer": "action_attach_cheer",
+        "attach_support": "action_attach_support",
+        "place_holomem": "action_place",
+        "holo_power_to_archive": "action_holo_power_to_archive",
+        "cheer_to_life": "to_life",
+        "damage": "damage",
+    }
+
+    def _action_label(self, action: GameAction) -> str:
+        """Get localized label for an action."""
+        key = self._ACTION_LOCALE_MAP.get(action.action_type)
+        if key:
+            # Pass params for keys that use format args (e.g. action_draw uses {count})
+            count = action.params.count
+            if count is not None:
+                return self._t(key, count=count)
+            return self._t(key)
+        return action.action_type.replace("_", " ").capitalize()
+
+    def _dispatch(self, action: GameAction):
+        """Execute a game action locally (and send to peer if in network mode)."""
+        self._dispatcher.execute(action)
+
+    def _process_network_messages(self):
+        """Process incoming network messages. Called each frame when in network mode."""
+        if not self._network:
+            return
+
+        # Check for connection loss (detected by recv thread)
+        if self._network.state in (ConnectionState.DISCONNECTED, ConnectionState.ERROR):
+            self._opponent_notification = self._t("network_disconnected")
+            self._opponent_notification_timer = 5.0
+            self._network = None
+            self._dispatcher.network = None
+            return
+
+        for msg in self._network.poll_messages():
+            msg_type = msg.get("type")
+            if msg_type == "action":
+                action = GameAction.from_dict(msg["action"])
+                self._dispatcher.execute_remote(action)
+                # Show opponent notification
+                self._opponent_notification = f"{self._network.peer_name}: {self._action_label(action)}"
+                self._opponent_notification_timer = 2.0
+            elif msg_type == "peek":
+                source_label = msg.get("source", "")
+                self._opponent_notification = f"{self._network.peer_name}: {self._t('peek_deck')} ({source_label})"
+                self._opponent_notification_timer = 2.0
+            elif msg_type == "disconnect":
+                self._network.disconnect()
+                self._network = None
+                self._dispatcher.network = None
+                self._opponent_notification = self._t("network_disconnected")
+                self._opponent_notification_timer = 5.0
+                return
+
+    def _draw_opponent_notification(self, screen: pygame.Surface, dt: float):
+        """Draw opponent action notification banner if active."""
+        if self._opponent_notification_timer <= 0:
+            return
+        self._opponent_notification_timer -= dt
+        if self._opponent_notification_timer <= 0:
+            self._opponent_notification = ""
+            return
+
+        text = render_text_fit(self._opponent_notification, 500, FONT_NAME, 28, (255, 255, 255))
+        padding = 10
+        bg_width = text.get_width() + padding * 2
+        bg_height = text.get_height() + padding * 2
+        bg_x = (self.BOARD_WIDTH - bg_width) // 2
+        bg_y = 30
+
+        bg_rect = pygame.Rect(bg_x, bg_y, bg_width, bg_height)
+        pygame.draw.rect(screen, (50, 40, 40), bg_rect)
+        pygame.draw.rect(screen, (120, 80, 80), bg_rect, 2)
+        text_rect = text.get_rect(center=bg_rect.center)
+        screen.blit(text, text_rect)
+
     # ========== Mode State Properties ==========
 
     @property
@@ -231,11 +350,10 @@ class GameDisplay:
 
         # initialize fonts - meiryo supports both Japanese and English characters
         pygame.font.init()
-        self._font_name = "Meiryo"
         self._font_size = 40
         self._small_font_size = 28
-        self._font = pygame.font.SysFont(self._font_name, self._font_size)
-        self._small_font = pygame.font.SysFont(self._font_name, self._small_font_size)
+        self._font = pygame.font.SysFont(FONT_NAME, self._font_size)
+        self._small_font = pygame.font.SysFont(FONT_NAME, self._small_font_size)
 
         # initialize card info panel for embedded mode
         self._card_info_panel = CardInfoPanel(
@@ -336,7 +454,7 @@ class GameDisplay:
 
         # draw count if more than 1
         if len(cards) > 1:
-            count_font = pygame.font.SysFont(self._font_name, 24)
+            count_font = pygame.font.SysFont(FONT_NAME, 24)
             count_text = count_font.render(str(len(cards)), True, (255, 255, 255))
             # background circle for count
             count_x = x + width - 12
@@ -391,7 +509,7 @@ class GameDisplay:
             overlay.fill((0, 0, 0, 100))
             screen.blit(overlay, (x, y))
             # resting indicator
-            rest_text = render_text_fit(self._locale["resting"], self.ZONE_CARD_SIZE[0] - 15, self._font_name, self._small_font_size, (255, 255, 255))
+            rest_text = render_text_fit(self._locale["resting"], self.ZONE_CARD_SIZE[0] - 15, FONT_NAME, self._small_font_size, (255, 255, 255))
             if is_player:
                 screen.blit(rest_text, (x + 12, y + 30))
             else:
@@ -547,7 +665,7 @@ class GameDisplay:
                 pygame.draw.line(screen, border_color, p1, p2, 2)
 
             text_color = (255, 255, 255) if damage >= 100 else (0, 0, 0)
-            font = pygame.font.SysFont(self._font_name, 18)
+            font = pygame.font.SysFont(FONT_NAME, 18)
             text_surface = font.render(str(damage), True, text_color)
             text_rect = text_surface.get_rect(center=(int(cx_avg + h // 9), tri_cy))
             screen.blit(text_surface, text_rect)
@@ -675,7 +793,7 @@ class GameDisplay:
         # get deck zone position
         deck_x, deck_y, deck_w, deck_h = self.ZONE_DECK
 
-        text = render_text_fit(self._t("turn_indicator"), 100, self._font_name, self._small_font_size, (120, 114, 85))
+        text = render_text_fit(self._t("turn_indicator"), 100, FONT_NAME, self._small_font_size, (120, 114, 85))
 
         if is_player_turn:
             # player's deck: indicator to the left
@@ -713,7 +831,7 @@ class GameDisplay:
         pygame.draw.rect(screen, (200, 200, 200), self._turn_button_rect, 2)
 
         # draw button text
-        text = render_text_fit(self._t("turn_end"), button_width - 10, self._font_name, self._small_font_size, (255, 255, 255))
+        text = render_text_fit(self._t("turn_end"), button_width - 10, FONT_NAME, self._small_font_size, (255, 255, 255))
         text_rect = text.get_rect(center=self._turn_button_rect.center)
         screen.blit(text, text_rect)
 
@@ -734,13 +852,13 @@ class GameDisplay:
 
         # Pile name
         pile_name = self._t(f"pile_{self.selected_pile}")
-        name_text = render_text_fit(pile_name, text_max_width, self._font_name, self._font_size, (0, 0, 0))
+        name_text = render_text_fit(pile_name, text_max_width, FONT_NAME, self._font_size, (0, 0, 0))
         screen.blit(name_text, (info_x, y_offset))
         y_offset += 50
 
         # Card count
         count_text = self._t("pile_count", count=len(self.selected_pile_cards))
-        count_surface = render_text_fit(count_text, text_max_width, self._font_name, self._small_font_size, (80, 80, 80))
+        count_surface = render_text_fit(count_text, text_max_width, FONT_NAME, self._small_font_size, (80, 80, 80))
         screen.blit(count_surface, (info_x, y_offset))
 
     def _draw_info_panel(self, screen: pygame.Surface):
@@ -754,7 +872,7 @@ class GameDisplay:
 
         if self.selected_card is None and self.selected_pile is None:
             # no card or pile selected
-            text = render_text_fit(self._t("select_card"), self.panel_width - 20, self._font_name, self._font_size, (128, 128, 128))
+            text = render_text_fit(self._t("select_card"), self.panel_width - 20, FONT_NAME, self._font_size, (128, 128, 128))
             text_rect = text.get_rect(center=(panel_x + self.panel_width // 2, self.info_panel_height // 2))
             screen.blit(text, text_rect)
             return
@@ -779,7 +897,7 @@ class GameDisplay:
             text_max_width = self.panel_width - self.INFO_CARD_WIDTH - 30
 
             # Just show "Holomem"
-            name_text = render_text_fit(self._t("type_holomem"), text_max_width, self._font_name, self._font_size, (0, 0, 0))
+            name_text = render_text_fit(self._t("type_holomem"), text_max_width, FONT_NAME, self._font_size, (0, 0, 0))
             screen.blit(name_text, (info_x, y_offset))
             return
 
@@ -875,6 +993,13 @@ class GameDisplay:
             # show card back as placeholder
             self._draw_card_back(screen, card_x, card_y, enlarged_width, enlarged_height)
 
+    _PEEK_SOURCE_LOCALE = {
+        "deck": "pile_main_deck",
+        "archive": "pile_archive",
+        "support": "pile_support_in_effect",
+        "stack": "view_stack",
+    }
+
     def enter_peek_mode(self, cards: list[Card], source: str, is_opponent: bool = False,
                         slot_data: HolomemSlot = None):
         """Enter peek mode with the given cards."""
@@ -885,6 +1010,11 @@ class GameDisplay:
         self._peek_is_opponent = is_opponent
         self._peek_slot_data = slot_data
 
+        # Notify opponent when peeking at own cards
+        if not is_opponent and self._network and self._network.state == ConnectionState.IN_GAME:
+            label = self._t(self._PEEK_SOURCE_LOCALE.get(source, source))
+            self._network.send_message({"type": "peek", "source": label})
+
     def close_peek_mode(self):
         """Exit peek mode and clear all peek state."""
         self.peek_mode = False
@@ -892,6 +1022,30 @@ class GameDisplay:
         self._peek_source = None
         self._peek_is_opponent = False
         self._peek_slot_data = None
+
+    def _peek_stack_slot_name(self) -> Optional[str]:
+        """Get the slot name for the current stack peek slot_data."""
+        if not self._peek_slot_data:
+            return None
+        zone = self.engine.board.player_zone
+        if self._peek_slot_data is zone.center:
+            return "center"
+        if self._peek_slot_data is zone.collab:
+            return "collab"
+        for i, slot in enumerate(zone.back):
+            if self._peek_slot_data is slot:
+                return "back"
+        return None
+
+    def _peek_stack_back_index(self) -> Optional[int]:
+        """Get the back index for the current stack peek slot_data."""
+        if not self._peek_slot_data:
+            return None
+        zone = self.engine.board.player_zone
+        for i, slot in enumerate(zone.back):
+            if self._peek_slot_data is slot:
+                return i
+        return None
 
     def _draw_peek_mode(self, screen: pygame.Surface):
         """Draw the peek mode overlay."""
@@ -963,13 +1117,13 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self.engine.send_hand_to_deck(card)
+        self._dispatch(GameAction("hand_to_deck", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
     def _send_all_hand_to_deck(self):
         """Send all hand cards to the main deck and shuffle."""
-        self.engine.send_hand_to_deck(None)
+        self._dispatch(GameAction("all_hand_to_deck"))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
@@ -978,7 +1132,7 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self.engine.send_hand_to_archive(card)
+        self._dispatch(GameAction("hand_to_archive", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
@@ -987,13 +1141,13 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self.engine.play_support_from_hand(card)
+        self._dispatch(GameAction("play_support", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
     def _archive_support_card(self, card: Card):
         """Move a support card from the support in effect pile to the archive."""
-        self.engine.board.player_zone.archive_support_in_effect(card)
+        self._dispatch(GameAction("support_to_archive", ActionParams(uid=card.uid)))
         self.selected_card = None
         self.selected_pile = None
         self.selected_pile_cards = None
@@ -1011,8 +1165,7 @@ class GameDisplay:
                 self._board_mode_handler.enter_support_attach_mode(
                     card, source=zone.archive)
             else:
-                zone.archive.remove(card)
-                zone.support_in_effect.add_to_top([card])
+                self._dispatch(GameAction("archive_to_support_in_effect", ActionParams(uid=card.uid)))
         elif card.card_type == "holomem":
             self._board_mode_handler.enter_placement_mode(
                 face_up=True, card=card, source=zone.archive, allow_any_level=True)
@@ -1076,9 +1229,8 @@ class GameDisplay:
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
-        context.zone.archive_slot(slot_data)
-        self._board_mode_handler.set_slot_data(
-            context.slot_name, context.zone, None, back_index=context.back_index)
+        self._dispatch(GameAction("slot_to_archive", ActionParams(
+            slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
         self.selected_card = None
         return True
@@ -1092,9 +1244,8 @@ class GameDisplay:
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
-        self.engine.move_slot_to_hand(slot_data)
-        self._board_mode_handler.set_slot_data(
-            context.slot_name, context.zone, None, back_index=context.back_index)
+        self._dispatch(GameAction("slot_to_hand", ActionParams(
+            slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
         self.selected_card = None
         return True
@@ -1104,10 +1255,8 @@ class GameDisplay:
         context = self._menu_manager.get_context(MenuId.BOARD_MENU)
         if not context or not context.slot_name or not context.zone:
             return
-        source_data = self._board_mode_handler.get_slot_data(context.slot_name, context.zone, back_index=context.back_index)
-        if not source_data:
-            return
-        source_data["face_up"] = not source_data.get("face_up", True)
+        self._dispatch(GameAction("flip_card", ActionParams(
+            slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
 
     def _draw_placement_prompt(self, screen: pygame.Surface):
@@ -1136,7 +1285,7 @@ class GameDisplay:
             return
 
         # Draw prompt at top of board
-        text = render_text_fit(prompt_text, 500, self._font_name, self._font_size, (255, 255, 255))
+        text = render_text_fit(prompt_text, 500, FONT_NAME, self._font_size, (255, 255, 255))
         text_rect = text.get_rect(center=(self.BOARD_WIDTH // 2, 30))
 
         # Background
@@ -1357,43 +1506,43 @@ class GameDisplay:
             elif result == "to_hand":
                 card = ctx.card
                 if self._peek_source == "deck":
-                    self.engine.board.player_zone.main_deck.remove(card)
-                    self.engine.player.hand.add_to_bottom([card])
+                    self._dispatch(GameAction("deck_peek_to_hand", ActionParams(uid=card.uid)))
                 elif self._peek_source == "archive":
-                    self.engine.send_archive_to_hand(card)
+                    self._dispatch(GameAction("archive_to_hand", ActionParams(uid=card.uid)))
                 elif self._peek_source == "stack" and self._peek_slot_data:
-                    self._remove_from_stack(self._peek_slot_data, card)
-                    self.engine.player.hand.add_to_bottom([card])
+                    slot_name = self._peek_stack_slot_name()
+                    back_idx = self._peek_stack_back_index()
+                    self._dispatch(GameAction("stack_to_hand", ActionParams(
+                        uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_archive":
                 card = ctx.card
                 if self._peek_source == "deck":
-                    self.engine.board.player_zone.main_deck.remove(card)
-                    self.engine.board.player_zone.archive.add_to_top([card])
+                    self._dispatch(GameAction("deck_peek_to_archive", ActionParams(uid=card.uid)))
                 elif self._peek_source == "support":
                     self._archive_support_card(card)
                 elif self._peek_source == "stack" and self._peek_slot_data:
-                    self._remove_from_stack(self._peek_slot_data, card)
-                    self.engine.board.player_zone.archive.add_to_top([card])
+                    slot_name = self._peek_stack_slot_name()
+                    back_idx = self._peek_stack_back_index()
+                    self._dispatch(GameAction("stack_to_archive", ActionParams(
+                        uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck_bottom":
                 card = ctx.card
-                self.engine.board.player_zone.main_deck.remove(card)
-                self.engine.board.player_zone.main_deck.add_to_bottom([card])
+                self._dispatch(GameAction("deck_peek_to_bottom", ActionParams(uid=card.uid)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck":
                 card = ctx.card
                 if self._peek_source == "archive":
-                    self.engine.board.player_zone.send_archive_to_deck(card)
+                    self._dispatch(GameAction("archive_to_deck", ActionParams(uid=card.uid)))
                 elif self._peek_source == "stack" and self._peek_slot_data:
-                    self._remove_from_stack(self._peek_slot_data, card)
-                    if card.card_type == "cheer":
-                        self.engine.board.player_zone.cheer_deck.add_to_top([card])
-                    else:
-                        self.engine.board.player_zone.main_deck.add_to_top([card])
+                    slot_name = self._peek_stack_slot_name()
+                    back_idx = self._peek_stack_back_index()
+                    self._dispatch(GameAction("stack_to_deck", ActionParams(
+                        uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_stage":
@@ -1420,15 +1569,18 @@ class GameDisplay:
                 self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_DRAW_INPUT)
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_1":
-                self.engine.draw_cards(1)
+                self._dispatch(GameAction("draw_cards", ActionParams(count=1)))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_n":
                 self._menu_manager.open_deck_draw_n_input()
             elif result == "shuffle":
-                self.engine.board.player_zone.main_deck.shuffle()
+                deck = self.engine.board.player_zone.main_deck
+                deck.shuffle()
+                order = [c.uid for c in deck.cards]
+                self._dispatch(GameAction("shuffle_deck", ActionParams(order=order)))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "to_holo_power":
-                self.engine.board.player_zone.move_deck_to_holo_power()
+                self._dispatch(GameAction("deck_to_holo_power"))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "peek_deck":
                 self._menu_manager.open_peek_deck_input()
@@ -1481,18 +1633,15 @@ class GameDisplay:
             elif result == "reset_damage":
                 ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
                 if ctx and ctx.slot_name and ctx.zone:
-                    slot_data = self._board_mode_handler.get_slot_data(
-                        ctx.slot_name, ctx.zone, back_index=ctx.back_index)
-                    if slot_data:
-                        slot_data["damage"] = 0
+                    self._dispatch(GameAction("reset_damage", ActionParams(
+                        slot=ctx.slot_name, back_index=ctx.back_index)))
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result in ("rest", "wake"):
                 ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
                 if ctx and ctx.slot_name and ctx.zone:
-                    slot_data = self._board_mode_handler.get_slot_data(
-                        ctx.slot_name, ctx.zone, back_index=ctx.back_index)
-                    if slot_data:
-                        slot_data["resting"] = result == "rest"
+                    self._dispatch(GameAction("rest_wake", ActionParams(
+                        slot=ctx.slot_name, back_index=ctx.back_index,
+                        resting=(result == "rest"))))
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result == "to_archive":
                 self._move_to_archive()
@@ -1523,11 +1672,11 @@ class GameDisplay:
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "to_holomem":
                 life_pile = self._menu_manager.get_context(MenuId.LIFE_MENU).cards
-                card = life_pile.draw()[0]
+                card = life_pile.peek()[0]
                 self._board_mode_handler.enter_cheer_mode(card, life_pile)
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "to_deck":
-                self.engine.board.player_zone.send_life_to_deck()
+                self._dispatch(GameAction("life_to_deck"))
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "outside":
                 self._menu_manager.close(MenuId.LIFE_MENU)
@@ -1545,7 +1694,7 @@ class GameDisplay:
 
         # check if click is on turn button
         if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
-            self.engine.switch_turn()
+            self._dispatch(GameAction("switch_turn"))
             self._update_language()
             return
 
@@ -1705,19 +1854,19 @@ class GameDisplay:
 
         # Loading text
         loading_text = self._font.render(self._t("loading_cards"), True, (255, 255, 255))
-        text_rect = loading_text.get_rect(center=(self.WINDOW_SIZE_X // 2, self.WINDOW_SIZE_Y // 2 - 50))
+        text_rect = loading_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 50))
         screen.blit(loading_text, text_rect)
 
         # Progress count
         progress_text = self._small_font.render(f"{current}/{total}", True, (180, 180, 180))
-        progress_rect = progress_text.get_rect(center=(self.WINDOW_SIZE_X // 2, self.WINDOW_SIZE_Y // 2 + 10))
+        progress_rect = progress_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 10))
         screen.blit(progress_text, progress_rect)
 
         # Progress bar
         bar_width = 400
         bar_height = 20
-        bar_x = (self.WINDOW_SIZE_X - bar_width) // 2
-        bar_y = self.WINDOW_SIZE_Y // 2 + 40
+        bar_x = (WINDOW_WIDTH - bar_width) // 2
+        bar_y = WINDOW_HEIGHT // 2 + 40
 
         pygame.draw.rect(screen, (60, 60, 70), (bar_x, bar_y, bar_width, bar_height))
         pygame.draw.rect(screen, (100, 100, 120), (bar_x, bar_y, bar_width, bar_height), 2)
@@ -1731,8 +1880,15 @@ class GameDisplay:
     def _handle_menu_action(self, action: str):
         """Handle menu button action."""
         if action == "start_game":
-            self._deck_selector = DeckSelector(self.lang)
-            self._state = GameState.DECK_SELECT
+            if self.engine.test_mode:
+                # Local mode: pick both decks
+                self._deck_selector = DeckSelector(self.lang)
+                self._state = GameState.DECK_SELECT
+            else:
+                # Network mode: go to connection screen
+                self._network = NetworkManager()
+                self._connection_screen = ConnectionScreen(self.lang, self._network)
+                self._state = GameState.CONNECTION
         elif action == "build_deck":
             screen = pygame.display.get_surface()
             loading_callback = lambda cur, tot: self._draw_loading_screen(screen, cur, tot)
@@ -1755,33 +1911,64 @@ class GameDisplay:
         player_deck = self._deck_selector.player_deck
         opponent_deck = self._deck_selector.opponent_deck
 
-        # Reset board
+        # Reset board and UID counter so both peers produce identical UIDs
         self.engine.board = Board()
         self.engine.player.hand.clear()
         self.engine.opponent.hand.clear()
+        Card.reset_uid_counter()
 
-        # Load decks (expand entries by count, creating copies for each)
-        self.engine.board.player_zone.main_deck = Deck([e.card.copy() for e in player_deck.main for _ in range(e.count)])
-        self.engine.board.player_zone.cheer_deck = Deck([e.card.copy() for e in player_deck.cheer for _ in range(e.count)])
-        self.engine.board.opponent_zone.main_deck = Deck([e.card.copy() for e in opponent_deck.main for _ in range(e.count)])
-        self.engine.board.opponent_zone.cheer_deck = Deck([e.card.copy() for e in opponent_deck.cheer for _ in range(e.count)])
+        # Both peers must construct cards in the same absolute order so UIDs match.
+        # Convention: host's deck first, then joiner's deck.
+        if self._network and not self._network.is_host:
+            first_deck, second_deck = opponent_deck, player_deck
+            first_zone, second_zone = self.engine.board.opponent_zone, self.engine.board.player_zone
+        else:
+            first_deck, second_deck = player_deck, opponent_deck
+            first_zone, second_zone = self.engine.board.player_zone, self.engine.board.opponent_zone
 
-        # Place oshi cards on the board
-        if player_deck.oshi:
-            self.engine.board.player_zone.oshi = player_deck.oshi.card
-        if opponent_deck.oshi:
-            self.engine.board.opponent_zone.oshi = opponent_deck.oshi.card
+        if first_deck.oshi:
+            first_zone.oshi = first_deck.oshi.card.copy()
+        if second_deck.oshi:
+            second_zone.oshi = second_deck.oshi.card.copy()
+        first_zone.main_deck = Deck([e.card.copy() for e in first_deck.main for _ in range(e.count)])
+        first_zone.cheer_deck = Deck([e.card.copy() for e in first_deck.cheer for _ in range(e.count)])
+        second_zone.main_deck = Deck([e.card.copy() for e in second_deck.main for _ in range(e.count)])
+        second_zone.cheer_deck = Deck([e.card.copy() for e in second_deck.cheer for _ in range(e.count)])
 
         # Shuffle all decks
-        self.engine.board.player_zone.main_deck.shuffle()
-        self.engine.board.player_zone.cheer_deck.shuffle()
-        self.engine.board.opponent_zone.main_deck.shuffle()
-        self.engine.board.opponent_zone.cheer_deck.shuffle()
+        if self._network and self._network.game_seed is not None:
+            # Network mode: use shared seed so both machines produce identical shuffles.
+            # Must shuffle in the same absolute order (host's zone first) on both machines.
+            import random
+            rng = random.Random(self._network.game_seed)
+            if self._network.is_host:
+                host_zone = self.engine.board.player_zone
+                join_zone = self.engine.board.opponent_zone
+            else:
+                host_zone = self.engine.board.opponent_zone
+                join_zone = self.engine.board.player_zone
+            rng.shuffle(host_zone.main_deck._cards)
+            rng.shuffle(host_zone.cheer_deck._cards)
+            rng.shuffle(join_zone.main_deck._cards)
+            rng.shuffle(join_zone.cheer_deck._cards)
+        else:
+            self.engine.board.player_zone.main_deck.shuffle()
+            self.engine.board.player_zone.cheer_deck.shuffle()
+            self.engine.board.opponent_zone.main_deck.shuffle()
+            self.engine.board.opponent_zone.cheer_deck.shuffle()
 
         # Clear selection state
         self.selected_card = None
         self.selected_pile = None
         self.selected_pile_cards = None
+
+        # In network mode, host always goes first
+        if self._network:
+            if self._network.is_host:
+                self.engine.current_turn = self.engine.player
+            else:
+                self.engine.current_turn = self.engine.opponent
+            self._network.set_in_game()
 
         # Switch to game state
         self._deck_selector = None
@@ -1809,8 +1996,16 @@ class GameDisplay:
 
         running = True
         while running:
+            dt = clock.tick(self.fps) / 1000.0  # seconds since last frame
+
+            # Process network messages each frame
+            if self._state == GameState.GAME and self._network:
+                self._process_network_messages()
+
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
+                    if self._network:
+                        self._network.disconnect()
                     running = False
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if self._state == GameState.MENU:
@@ -1818,11 +2013,31 @@ class GameDisplay:
                             action = self._main_menu.handle_event(event)
                             if action:
                                 self._handle_menu_action(action)
+                    elif self._state == GameState.CONNECTION:
+                        if self._connection_screen:
+                            result = self._connection_screen.handle_event(event)
+                            if result == "back":
+                                if self._network:
+                                    self._network.disconnect()
+                                    self._network = None
+                                self._connection_screen = None
+                                self._state = GameState.MENU
+                            elif result == "connected":
+                                # Exchange handshake then go to deck select
+                                self._network.send_handshake(self.engine.player.name, self.lang)
+                                self._deck_selector = DeckSelector(self.lang, self._network)
+                                self._dispatcher.network = self._network
+                                self._connection_screen = None
+                                self._state = GameState.DECK_SELECT
                     elif self._state == GameState.DECK_SELECT:
                         if self._deck_selector:
                             result = self._deck_selector.handle_event(event)
                             if result == "back":
                                 self._state = GameState.MENU
+                                if self._network:
+                                    self._network.disconnect()
+                                    self._network = None
+                                    self._dispatcher.network = None
                                 self._deck_selector = None
                             elif result == "start":
                                 self._load_decks_and_start_game()
@@ -1842,7 +2057,10 @@ class GameDisplay:
                         if self._deck_selector:
                             self._deck_selector.handle_event(event)
                 elif event.type == pygame.KEYDOWN:
-                    if self._state == GameState.GAME:
+                    if self._state == GameState.CONNECTION:
+                        if self._connection_screen:
+                            self._connection_screen.handle_event(event)
+                    elif self._state == GameState.GAME:
                         active_input = self._menu_manager.get_active_input_menu()
                         if active_input is not None:
                             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -1856,7 +2074,10 @@ class GameDisplay:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
                 elif event.type == pygame.TEXTINPUT:
-                    if self._state == GameState.GAME:
+                    if self._state == GameState.CONNECTION:
+                        if self._connection_screen:
+                            self._connection_screen.handle_event(event)
+                    elif self._state == GameState.GAME:
                         active_input = self._menu_manager.get_active_input_menu()
                         if active_input is not None and event.text.isdigit():
                             self._menu_manager.handle_text_input(event.text)
@@ -1864,15 +2085,39 @@ class GameDisplay:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
                 elif event.type == pygame.TEXTEDITING:
-                    if self._state == GameState.DECK_BUILDER:
+                    if self._state == GameState.CONNECTION:
+                        if self._connection_screen:
+                            self._connection_screen.handle_event(event)
+                    elif self._state == GameState.DECK_BUILDER:
                         if self._deck_builder:
                             self._deck_builder.handle_event(event)
 
             if self._state == GameState.MENU:
                 self._main_menu.draw(screen)
+            elif self._state == GameState.CONNECTION:
+                if self._connection_screen:
+                    self._connection_screen.draw(screen)
+                    # Check for state transition (non-click connection events)
+                    if self._network and self._network.state == ConnectionState.CONNECTED:
+                        self._network.send_handshake(self.engine.player.name, self.lang)
+                        self._deck_selector = DeckSelector(self.lang, self._network)
+                        self._dispatcher.network = self._network
+                        self._connection_screen = None
+                        self._state = GameState.DECK_SELECT
             elif self._state == GameState.DECK_SELECT:
                 if self._deck_selector:
-                    self._deck_selector.draw(screen)
+                    result = self._deck_selector.update()
+                    if result == "back":
+                        self._state = GameState.MENU
+                        if self._network:
+                            self._network.disconnect()
+                            self._network = None
+                            self._dispatcher.network = None
+                        self._deck_selector = None
+                    elif result == "start":
+                        self._load_decks_and_start_game()
+                    else:
+                        self._deck_selector.draw(screen)
             elif self._state == GameState.GAME:
                 screen.fill((255, 255, 255))
                 self._draw_board(screen)
@@ -1882,12 +2127,12 @@ class GameDisplay:
                 self._menu_manager.draw_all(screen)
                 self._draw_placement_prompt(screen)
                 self._draw_enlarged_card(screen)
+                self._draw_opponent_notification(screen, dt)
             elif self._state == GameState.DECK_BUILDER:
                 if self._deck_builder:
                     self._deck_builder.screen = screen
                     self._deck_builder.draw()
 
             pygame.display.update()
-            clock.tick(self.fps)
 
         pygame.quit()
