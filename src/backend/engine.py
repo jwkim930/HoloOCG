@@ -64,6 +64,19 @@ class GameEngine:
             zone.main_deck.add_to_top([removed])
         return True
 
+    def send_hand_to_deck_bottom(self, card: Card) -> bool:
+        """Send a card from hand to the bottom of main_deck.
+
+        :param card: The card to send.
+        :return: True if operation succeeded, False if card was not in hand.
+        """
+        zone = self.board.player_zone
+        removed = self.player.hand.remove(card)
+        if removed is None:
+            return False
+        zone.main_deck.add_to_bottom([removed])
+        return True
+
     def send_hand_to_archive(self, card: Card) -> bool:
         """Send a card from hand to archive.
 

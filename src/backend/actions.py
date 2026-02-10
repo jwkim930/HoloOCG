@@ -118,6 +118,11 @@ class ActionDispatcher:
         elif at == "all_hand_to_deck":
             engine.send_hand_to_deck(None)
 
+        elif at == "hand_to_deck_bottom":
+            card = engine.player.hand.find_by_uid(p.uid)
+            if card:
+                engine.send_hand_to_deck_bottom(card)
+
         elif at == "hand_to_archive":
             card = engine.player.hand.find_by_uid(p.uid)
             if card:

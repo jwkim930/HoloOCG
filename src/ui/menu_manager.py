@@ -245,6 +245,7 @@ class MenuManager:
             MenuButton("place_face_down", "place_face_down", (70, 70, 80), (100, 100, 110), visible=is_placeable),
             MenuButton("play_support", "play_support", (100, 130, 80), (130, 160, 110), visible=is_support_card),
             MenuButton("to_deck", "to_deck", (80, 80, 100), (110, 110, 130)),
+            MenuButton("to_deck_bottom", "to_deck_bottom", (80, 80, 100), (110, 110, 130)),
             MenuButton("all_to_deck", "all_to_deck", (100, 80, 80), (130, 110, 110)),
             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
             MenuButton("show_card", "show_card", (80, 100, 120), (110, 130, 150)),

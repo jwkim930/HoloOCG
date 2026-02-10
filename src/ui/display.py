@@ -204,6 +204,7 @@ class GameDisplay:
     # action_type -> locale key (uses new action_* keys for ambiguous ones, existing keys otherwise)
     _ACTION_LOCALE_MAP = {
         "hand_to_deck": "action_hand_to_deck",
+        "hand_to_deck_bottom": "to_deck_bottom",
         "all_hand_to_deck": "all_to_deck",
         "hand_to_archive": "action_hand_to_archive",
         "play_support": "action_play_support",
@@ -260,7 +261,7 @@ class GameDisplay:
         # Check for connection loss (detected by recv thread)
         if self._network.state in (ConnectionState.DISCONNECTED, ConnectionState.ERROR):
             self._opponent_notification = self._t("network_disconnected")
-            self._opponent_notification_timer = 5.0
+            self._opponent_notification_timer = float('inf')   # notification stays on
             self._network = None
             self._dispatcher.network = None
             return
@@ -298,7 +299,7 @@ class GameDisplay:
                 self._network = None
                 self._dispatcher.network = None
                 self._opponent_notification = self._t("network_disconnected")
-                self._opponent_notification_timer = 5.0
+                self._opponent_notification_timer = float('inf')   # notification stays on
                 return
 
     def _draw_opponent_notification(self, screen: pygame.Surface, dt: float):
@@ -1213,6 +1214,15 @@ class GameDisplay:
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
+    def _send_hand_card_to_deck_bottom(self):
+        """Send the selected hand card to the bottom of the main deck."""
+        card = self._get_hand_menu_card()
+        if card is None:
+            return
+        self._dispatch(GameAction("hand_to_deck_bottom", ActionParams(uid=card.uid)))
+        self.selected_card = None
+        self._menu_manager.close_group(MenuId.HAND_MENU)
+
     def _send_all_hand_to_deck(self):
         """Send all hand cards to the main deck and shuffle."""
         self._dispatch(GameAction("all_hand_to_deck"))
@@ -1725,6 +1735,8 @@ class GameDisplay:
                 self.enter_bloom_mode()
             elif result == "to_deck":
                 self._send_hand_card_to_deck()
+            elif result == "to_deck_bottom":
+                self._send_hand_card_to_deck_bottom()
             elif result == "all_to_deck":
                 self._send_all_hand_to_deck()
             elif result == "to_archive":
