@@ -93,7 +93,7 @@
     "peek_deck": "上から見る",
     "shuffle": "シャッフル",
     "damage": "ダメージ",
-    "reset_damage": "HPリセット",
+    "reset_damage": "回復",
     "to_deck_bottom": "デッキの下へ",
     "rest": "お休み",
     "wake": "復帰",

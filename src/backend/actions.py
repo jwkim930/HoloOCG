@@ -180,7 +180,7 @@ class ActionDispatcher:
         elif at == "reset_damage":
             slot_data = self._get_slot(zone, p.slot, p.back_index)
             if slot_data:
-                slot_data["damage"] = 0
+                slot_data["damage"] = max(0, slot_data.get("damage", 0) - p.amount)
 
         elif at == "slot_to_hand":
             slot_data = self._get_slot(zone, p.slot, p.back_index)

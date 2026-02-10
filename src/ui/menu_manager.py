@@ -30,7 +30,7 @@ class MenuManager:
     # Parent-child relationships for close_group
     _CHILDREN: dict[MenuId, list[MenuId]] = {
         MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT],
-        MenuId.BOARD_MENU: [MenuId.BOARD_MENU_DAMAGE_INPUT],
+        MenuId.BOARD_MENU: [MenuId.BOARD_MENU_DAMAGE_INPUT, MenuId.BOARD_MENU_RECOVER_INPUT],
         MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
     }
     _PARENT_OF: dict[MenuId, MenuId] = {
@@ -44,7 +44,8 @@ class MenuManager:
         MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
         MenuId.HOLO_POWER_MENU,
         MenuId.CHEER_MENU_INPUT,
-        MenuId.BOARD_MENU_DAMAGE_INPUT
+        MenuId.BOARD_MENU_DAMAGE_INPUT,
+        MenuId.BOARD_MENU_RECOVER_INPUT
     ]
 
     # Confirm action strings returned by handle_menu_click for input menus
@@ -54,6 +55,7 @@ class MenuManager:
         MenuId.HOLO_POWER_MENU: "holo_power_archive_confirm",
         MenuId.CHEER_MENU_INPUT: "cheer_to_life_confirm",
         MenuId.BOARD_MENU_DAMAGE_INPUT: "board_damage_confirm",
+        MenuId.BOARD_MENU_RECOVER_INPUT: "board_recover_confirm",
     }
 
     # Draw order (z-order)
@@ -62,7 +64,7 @@ class MenuManager:
         MenuId.PEEK_DECK_CONTEXT_MENU,
         MenuId.HOLO_POWER_MENU,
         MenuId.HAND_MENU,
-        MenuId.BOARD_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT,
+        MenuId.BOARD_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT, MenuId.BOARD_MENU_RECOVER_INPUT,
         MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
         MenuId.LIFE_MENU
     ]
@@ -86,6 +88,7 @@ class MenuManager:
             MenuId.HAND_MENU: ContextMenu(MenuConfig(width=160), self._t),
             MenuId.BOARD_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.BOARD_MENU_DAMAGE_INPUT: ContextMenu(MenuConfig(), self._t),
+            MenuId.BOARD_MENU_RECOVER_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU: ContextMenu(MenuConfig(), self._t),
             MenuId.CHEER_MENU_INPUT: ContextMenu(MenuConfig(), self._t),
             MenuId.HOLO_POWER_MENU: ContextMenu(MenuConfig(), self._t),
@@ -186,18 +189,23 @@ class MenuManager:
         if count <= 0:
             return
         if menu_id == MenuId.DECK_DROPDOWN_DRAW_INPUT:
-            display._dispatch(GameAction("draw_cards", ActionParams(count=count)))
+            display.dispatch(GameAction("draw_cards", ActionParams(count=count)))
         elif menu_id == MenuId.DECK_DROPDOWN_PEEK_INPUT:
             to_peek = int(self.get_input_text(MenuId.DECK_DROPDOWN_PEEK_INPUT))
             display.enter_peek_mode(display.engine.board.player_zone.main_deck.peek(to_peek), "deck")
         elif menu_id == MenuId.HOLO_POWER_MENU:
-            display._dispatch(GameAction("holo_power_to_archive", ActionParams(count=count)))
+            display.dispatch(GameAction("holo_power_to_archive", ActionParams(count=count)))
         elif menu_id == MenuId.CHEER_MENU_INPUT:
-            display._dispatch(GameAction("cheer_to_life", ActionParams(count=count)))
+            display.dispatch(GameAction("cheer_to_life", ActionParams(count=count)))
         elif menu_id == MenuId.BOARD_MENU_DAMAGE_INPUT:
             ctx = self._menus[MenuId.BOARD_MENU].context
             if ctx and ctx.slot_name and ctx.zone:
-                display._dispatch(GameAction("damage", ActionParams(
+                display.dispatch(GameAction("damage", ActionParams(
+                    slot=ctx.slot_name, back_index=ctx.back_index, amount=count)))
+        elif menu_id == MenuId.BOARD_MENU_RECOVER_INPUT:
+            ctx = self._menus[MenuId.BOARD_MENU].context
+            if ctx and ctx.slot_name and ctx.zone:
+                display.dispatch(GameAction("reset_damage", ActionParams(
                     slot=ctx.slot_name, back_index=ctx.back_index, amount=count)))
 
     # ========== Drawing ==========
@@ -275,6 +283,12 @@ class MenuManager:
         menu_rect = self._menus[MenuId.BOARD_MENU].get_menu_rect()
         pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
         self._menus[MenuId.BOARD_MENU_DAMAGE_INPUT].open_with_input(pos, "damage")
+
+    def open_board_recover_input(self):
+        """Open the recover input submenu."""
+        menu_rect = self._menus[MenuId.BOARD_MENU].get_menu_rect()
+        pos = (menu_rect.right + 5, menu_rect.top) if menu_rect else (0, 0)
+        self._menus[MenuId.BOARD_MENU_RECOVER_INPUT].open_with_input(pos, "reset_damage")
 
     def open_cheer_menu(self, pos: tuple[int, int]):
         """Open the cheer deck context menu."""

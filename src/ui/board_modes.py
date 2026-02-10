@@ -53,7 +53,7 @@ class BoardModeHandler:
 
     def _dispatch(self, action: GameAction):
         """Delegate to display's dispatcher."""
-        self._display._dispatch(action)
+        self._display.dispatch(action)
 
     # ========== Mode State Properties ==========
 

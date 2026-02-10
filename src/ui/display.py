@@ -249,7 +249,7 @@ class GameDisplay:
             return self._t(key)
         return action.action_type.replace("_", " ").capitalize()
 
-    def _dispatch(self, action: GameAction):
+    def dispatch(self, action: GameAction):
         """Execute a game action locally (and send to peer if in network mode)."""
         self._dispatcher.execute(action)
 
@@ -1210,7 +1210,7 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self._dispatch(GameAction("hand_to_deck", ActionParams(uid=card.uid)))
+        self.dispatch(GameAction("hand_to_deck", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
@@ -1219,13 +1219,13 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self._dispatch(GameAction("hand_to_deck_bottom", ActionParams(uid=card.uid)))
+        self.dispatch(GameAction("hand_to_deck_bottom", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
     def _send_all_hand_to_deck(self):
         """Send all hand cards to the main deck and shuffle."""
-        self._dispatch(GameAction("all_hand_to_deck"))
+        self.dispatch(GameAction("all_hand_to_deck"))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
@@ -1234,7 +1234,7 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self._dispatch(GameAction("hand_to_archive", ActionParams(uid=card.uid)))
+        self.dispatch(GameAction("hand_to_archive", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
@@ -1243,13 +1243,13 @@ class GameDisplay:
         card = self._get_hand_menu_card()
         if card is None:
             return
-        self._dispatch(GameAction("play_support", ActionParams(uid=card.uid)))
+        self.dispatch(GameAction("play_support", ActionParams(uid=card.uid)))
         self.selected_card = None
         self._menu_manager.close_group(MenuId.HAND_MENU)
 
     def _archive_support_card(self, card: Card):
         """Move a support card from the support in effect pile to the archive."""
-        self._dispatch(GameAction("support_to_archive", ActionParams(uid=card.uid)))
+        self.dispatch(GameAction("support_to_archive", ActionParams(uid=card.uid)))
         self.selected_card = None
         self.selected_pile = None
         self.selected_pile_cards = None
@@ -1267,7 +1267,7 @@ class GameDisplay:
                 self._board_mode_handler.enter_support_attach_mode(
                     card, source=zone.archive)
             else:
-                self._dispatch(GameAction("archive_to_support_in_effect", ActionParams(uid=card.uid)))
+                self.dispatch(GameAction("archive_to_support_in_effect", ActionParams(uid=card.uid)))
         elif card.card_type == "holomem":
             self._board_mode_handler.enter_placement_mode(
                 face_up=True, card=card, source=zone.archive, allow_any_level=True)
@@ -1331,7 +1331,7 @@ class GameDisplay:
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
-        self._dispatch(GameAction("slot_to_archive", ActionParams(
+        self.dispatch(GameAction("slot_to_archive", ActionParams(
             slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
         self.selected_card = None
@@ -1346,7 +1346,7 @@ class GameDisplay:
             context.slot_name, context.zone, back_index=context.back_index)
         if not slot_data:
             return False
-        self._dispatch(GameAction("slot_to_hand", ActionParams(
+        self.dispatch(GameAction("slot_to_hand", ActionParams(
             slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
         self.selected_card = None
@@ -1357,7 +1357,7 @@ class GameDisplay:
         context = self._menu_manager.get_context(MenuId.BOARD_MENU)
         if not context or not context.slot_name or not context.zone:
             return
-        self._dispatch(GameAction("flip_card", ActionParams(
+        self.dispatch(GameAction("flip_card", ActionParams(
             slot=context.slot_name, back_index=context.back_index)))
         self._menu_manager.close_group(MenuId.BOARD_MENU)
 
@@ -1633,42 +1633,42 @@ class GameDisplay:
             elif result == "to_hand":
                 card = ctx.card
                 if self._peek_source == "deck":
-                    self._dispatch(GameAction("deck_peek_to_hand", ActionParams(uid=card.uid)))
+                    self.dispatch(GameAction("deck_peek_to_hand", ActionParams(uid=card.uid)))
                 elif self._peek_source == "archive":
-                    self._dispatch(GameAction("archive_to_hand", ActionParams(uid=card.uid)))
+                    self.dispatch(GameAction("archive_to_hand", ActionParams(uid=card.uid)))
                 elif self._peek_source == "stack" and self._peek_slot_data:
                     slot_name = self._peek_stack_slot_name()
                     back_idx = self._peek_stack_back_index()
-                    self._dispatch(GameAction("stack_to_hand", ActionParams(
+                    self.dispatch(GameAction("stack_to_hand", ActionParams(
                         uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_archive":
                 card = ctx.card
                 if self._peek_source == "deck":
-                    self._dispatch(GameAction("deck_peek_to_archive", ActionParams(uid=card.uid)))
+                    self.dispatch(GameAction("deck_peek_to_archive", ActionParams(uid=card.uid)))
                 elif self._peek_source == "support":
                     self._archive_support_card(card)
                 elif self._peek_source == "stack" and self._peek_slot_data:
                     slot_name = self._peek_stack_slot_name()
                     back_idx = self._peek_stack_back_index()
-                    self._dispatch(GameAction("stack_to_archive", ActionParams(
+                    self.dispatch(GameAction("stack_to_archive", ActionParams(
                         uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck_bottom":
                 card = ctx.card
-                self._dispatch(GameAction("deck_peek_to_bottom", ActionParams(uid=card.uid)))
+                self.dispatch(GameAction("deck_peek_to_bottom", ActionParams(uid=card.uid)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
             elif result == "to_deck":
                 card = ctx.card
                 if self._peek_source == "archive":
-                    self._dispatch(GameAction("archive_to_deck", ActionParams(uid=card.uid)))
+                    self.dispatch(GameAction("archive_to_deck", ActionParams(uid=card.uid)))
                 elif self._peek_source == "stack" and self._peek_slot_data:
                     slot_name = self._peek_stack_slot_name()
                     back_idx = self._peek_stack_back_index()
-                    self._dispatch(GameAction("stack_to_deck", ActionParams(
+                    self.dispatch(GameAction("stack_to_deck", ActionParams(
                         uid=card.uid, slot=slot_name, back_index=back_idx)))
                 self.peek_cards.remove(card)
                 self.selected_card = None
@@ -1696,7 +1696,7 @@ class GameDisplay:
                 self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_DRAW_INPUT)
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_1":
-                self._dispatch(GameAction("draw_cards", ActionParams(count=1)))
+                self.dispatch(GameAction("draw_cards", ActionParams(count=1)))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "draw_n":
                 self._menu_manager.open_deck_draw_n_input()
@@ -1704,10 +1704,10 @@ class GameDisplay:
                 deck = self.engine.board.player_zone.main_deck
                 deck.shuffle()
                 order = [c.uid for c in deck.cards]
-                self._dispatch(GameAction("shuffle_deck", ActionParams(order=order)))
+                self.dispatch(GameAction("shuffle_deck", ActionParams(order=order)))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "to_holo_power":
-                self._dispatch(GameAction("deck_to_holo_power"))
+                self.dispatch(GameAction("deck_to_holo_power"))
                 self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
             elif result == "peek_deck":
                 self._menu_manager.open_peek_deck_input()
@@ -1763,15 +1763,14 @@ class GameDisplay:
                 self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_DAMAGE_INPUT)
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result == "reset_damage":
-                ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
-                if ctx and ctx.slot_name and ctx.zone:
-                    self._dispatch(GameAction("reset_damage", ActionParams(
-                        slot=ctx.slot_name, back_index=ctx.back_index)))
+                self._menu_manager.open_board_recover_input()
+            elif result == "board_recover_confirm":
+                self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_RECOVER_INPUT)
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
             elif result in ("rest", "wake"):
                 ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
                 if ctx and ctx.slot_name and ctx.zone:
-                    self._dispatch(GameAction("rest_wake", ActionParams(
+                    self.dispatch(GameAction("rest_wake", ActionParams(
                         slot=ctx.slot_name, back_index=ctx.back_index,
                         resting=(result == "rest"))))
                 self._menu_manager.close_group(MenuId.BOARD_MENU)
@@ -1808,7 +1807,7 @@ class GameDisplay:
                 self._board_mode_handler.enter_cheer_mode(card, life_pile)
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "to_deck":
-                self._dispatch(GameAction("life_to_deck"))
+                self.dispatch(GameAction("life_to_deck"))
                 self._menu_manager.close(MenuId.LIFE_MENU)
             elif result == "outside":
                 self._menu_manager.close(MenuId.LIFE_MENU)
@@ -1839,7 +1838,7 @@ class GameDisplay:
 
         # check if click is on turn button
         if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
-            self._dispatch(GameAction("switch_turn"))
+            self.dispatch(GameAction("switch_turn"))
             self._update_language()
             return
 
