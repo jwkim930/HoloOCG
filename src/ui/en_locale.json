@@ -34,6 +34,8 @@
     "pile_archive": "Archive",
     "pile_count": "{count} card(s)",
     "turn_end": "End Turn",
+    "die_toss": "Die Toss",
+    "die_result": "{name} rolled a {result}",
     "turn_indicator": "Turn Player",
     "menu_start_game": "Start Game",
     "menu_build_deck": "Build Deck",
@@ -130,5 +132,8 @@
     "action_stack_to_archive": "Under Holomem to Archive",
     "action_stack_to_deck": "Under Holomem to Deck",
     "action_attach_cheer": "Attach Cheer",
-    "action_attach_support": "Attach Support"
+    "action_attach_support": "Attach Support",
+    "show_card": "Show",
+    "show_card_prompt": "Select cards to show",
+    "show_card_notify": "{name} showed cards from hand"
 }

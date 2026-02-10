@@ -34,6 +34,8 @@
     "pile_archive": "アーカイブ",
     "pile_count": "{count}枚",
     "turn_end": "ターン終了",
+    "die_toss": "サイコロ",
+    "die_result": "{name}のサイコロの出目: {result}",
     "turn_indicator": "ターン",
     "menu_start_game": "スタート",
     "menu_build_deck": "デッキ構築",
@@ -130,5 +132,8 @@
     "action_stack_to_archive": "ホロメンの下→アーカイブ",
     "action_stack_to_deck": "ホロメンの下→デッキ",
     "action_attach_cheer": "エールを付ける",
-    "action_attach_support": "サポートを付ける"
+    "action_attach_support": "サポートを付ける",
+    "show_card": "見せる",
+    "show_card_prompt": "公開するカードを選んでください",
+    "show_card_notify": "{name}が手札のカードを公開しました"
 }

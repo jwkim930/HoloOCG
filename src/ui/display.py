@@ -126,6 +126,11 @@ class GameDisplay:
         self.selected_pile_cards: Optional[Deck] = None  # reference to the selected pile
         self._show_enlarged_card: bool = False
         self._turn_button_rect: Optional[pygame.Rect] = None
+        self._die_button_rect: Optional[pygame.Rect] = None
+        self._show_mode: bool = False
+        self._show_selected: set[int] = set()
+        self._show_confirm_rect: Optional[pygame.Rect] = None
+        self._show_cancel_rect: Optional[pygame.Rect] = None
 
         # game state
         self._state: GameState = GameState.MENU
@@ -268,6 +273,22 @@ class GameDisplay:
                 # Show opponent notification
                 self._opponent_notification = f"{self._network.peer_name}: {self._action_label(action)}"
                 self._opponent_notification_timer = 2.0
+            elif msg_type == "show_card":
+                uids = msg.get("uids", [])
+                cards = []
+                for uid in uids:
+                    card = self.engine.opponent.hand.find_by_uid(uid)
+                    if card:
+                        cards.append(card)
+                if cards:
+                    self.enter_peek_mode(cards, "hand", is_opponent=True)
+                self._opponent_notification = self._t("show_card_notify", name=self._network.peer_name)
+                self._opponent_notification_timer = 3.0
+            elif msg_type == "die_roll":
+                name = msg.get("name", self._network.peer_name)
+                result = msg.get("result", "?")
+                self._opponent_notification = self._t("die_result", name=name, result=result)
+                self._opponent_notification_timer = 3.0
             elif msg_type == "peek":
                 source_label = msg.get("source", "")
                 self._opponent_notification = f"{self._network.peer_name}: {self._t('peek_deck')} ({source_label})"
@@ -333,6 +354,11 @@ class GameDisplay:
     def support_attach_card(self) -> Optional['Card']:
         """The card being attached in support attachment mode."""
         return self._board_mode_handler.support_attach_card
+
+    @property
+    def show_mode(self) -> bool:
+        """Whether show-to-opponent mode is active."""
+        return self._show_mode
 
     # ========== Card Display Helpers ==========
 
@@ -818,22 +844,30 @@ class GameDisplay:
         screen.blit(text, text_rect)
 
     def _draw_turn_button(self, screen: pygame.Surface):
-        """Draw the turn switch button at the center of the board."""
+        """Draw the turn switch button and die toss button at the center of the board."""
         button_width = 120
         button_height = 40
-        button_x = (self.BOARD_WIDTH - button_width) // 2
+        gap = 10
+        total_width = button_width * 2 + gap
+        start_x = (self.BOARD_WIDTH - total_width) // 2
         button_y = self.BOARD_HALF_HEIGHT - button_height // 2
 
-        self._turn_button_rect = pygame.Rect(button_x, button_y, button_width, button_height)
-
-        # draw button background and border
+        # Turn end button
+        self._turn_button_rect = pygame.Rect(start_x, button_y, button_width, button_height)
         pygame.draw.rect(screen, (60, 60, 60), self._turn_button_rect)
         pygame.draw.rect(screen, (200, 200, 200), self._turn_button_rect, 2)
-
-        # draw button text
         text = render_text_fit(self._t("turn_end"), button_width - 10, FONT_NAME, self._small_font_size, (255, 255, 255))
         text_rect = text.get_rect(center=self._turn_button_rect.center)
         screen.blit(text, text_rect)
+
+        # Die toss button
+        die_x = start_x + button_width + gap
+        self._die_button_rect = pygame.Rect(die_x, button_y, button_width, button_height)
+        pygame.draw.rect(screen, (60, 60, 60), self._die_button_rect)
+        pygame.draw.rect(screen, (200, 200, 200), self._die_button_rect, 2)
+        die_text = render_text_fit(self._t("die_toss"), button_width - 10, FONT_NAME, self._small_font_size, (255, 255, 255))
+        die_text_rect = die_text.get_rect(center=self._die_button_rect.center)
+        screen.blit(die_text, die_text_rect)
 
     def _draw_pile_info_panel(self, screen: pygame.Surface, panel_x: int):
         """Draw info panel content for a selected pile."""
@@ -951,9 +985,10 @@ class GameDisplay:
                 self._draw_card_back(screen, card_x, card_y, card_width, card_height)
 
             # highlight selected card
-            if card is self.selected_card:
-                highlight_rect = pygame.Rect(card_x - 2, card_y - 2, card_width + 4, card_height + 4)
-                pygame.draw.rect(screen, (255, 200, 0), highlight_rect, 3)
+            if self._show_mode and card.uid in self._show_selected:
+                draw_card_highlight(screen, card_x, card_y, card_width, card_height, "show")
+            elif card is self.selected_card:
+                draw_card_highlight(screen, card_x, card_y, card_width, card_height, "selection")
 
     def _draw_enlarged_card(self, screen: pygame.Surface):
         """Draw the enlarged card overlay."""
@@ -1013,6 +1048,8 @@ class GameDisplay:
         # Notify opponent when peeking at own cards
         if not is_opponent and self._network and self._network.state == ConnectionState.IN_GAME:
             label = self._t(self._PEEK_SOURCE_LOCALE.get(source, source))
+            if source == "deck":
+                label = f"{label} ({len(cards)})"
             self._network.send_message({"type": "peek", "source": label})
 
     def close_peek_mode(self):
@@ -1022,6 +1059,61 @@ class GameDisplay:
         self._peek_source = None
         self._peek_is_opponent = False
         self._peek_slot_data = None
+
+    def enter_show_mode(self):
+        """Enter show mode with the currently selected card pre-toggled."""
+        self._show_mode = True
+        self._show_selected = set()
+        if self.selected_card:
+            self._show_selected.add(self.selected_card.uid)
+
+    def exit_show_mode(self):
+        """Exit show mode without sending."""
+        self._show_mode = False
+        self._show_selected.clear()
+
+    def _confirm_show_mode(self):
+        """Send selected cards to opponent and exit show mode."""
+        if not self._show_selected:
+            self.exit_show_mode()
+            return
+        uids = [c.uid for c in self.engine.player.hand.cards if c.uid in self._show_selected]
+        self._opponent_notification = self._t("show_card_notify", name=self.engine.player.name)
+        self._opponent_notification_timer = 3.0
+        if self._network and self._network.state == ConnectionState.IN_GAME:
+            self._network.send_message({"type": "show_card", "uids": uids})
+        self.exit_show_mode()
+
+    def _handle_show_mode_hand_click(self, x: int, y: int):
+        """Toggle card selection in show mode."""
+        hand_y = self.info_panel_height
+        if y < hand_y or not self.engine.player.hand:
+            return
+
+        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
+        card_width = int(card_height * 400 / 559)
+        num_cards = len(self.engine.player.hand)
+        total_cards_width = num_cards * card_width
+        available_width = self.panel_width - 2 * self.HAND_PADDING
+
+        if total_cards_width <= available_width:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
+            spacing = card_width
+        else:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING
+            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
+
+        for i in range(num_cards - 1, -1, -1):
+            card_x = start_x + i * spacing
+            card_y = hand_y + self.HAND_PADDING
+            card_rect = pygame.Rect(card_x, card_y, card_width, card_height)
+            if card_rect.collidepoint(x, y):
+                uid = self.engine.player.hand.cards[i].uid
+                if uid in self._show_selected:
+                    self._show_selected.discard(uid)
+                else:
+                    self._show_selected.add(uid)
+                return
 
     def _peek_stack_slot_name(self) -> Optional[str]:
         """Get the slot name for the current stack peek slot_data."""
@@ -1281,6 +1373,10 @@ class GameDisplay:
             prompt_text = self._t("attach_prompt")
             bg_color = (40, 80, 40)
             border_color = (80, 130, 80)
+        elif self._show_mode:
+            prompt_text = self._t("show_card_prompt")
+            bg_color = (40, 60, 80)
+            border_color = (80, 110, 150)
         else:
             return
 
@@ -1293,6 +1389,27 @@ class GameDisplay:
         pygame.draw.rect(screen, bg_color, bg_rect)
         pygame.draw.rect(screen, border_color, bg_rect, 2)
         screen.blit(text, text_rect)
+
+        # Draw confirm/cancel buttons for show mode
+        if self._show_mode:
+            btn_w, btn_h = 80, 30
+            btn_gap = 20
+            btn_y = bg_rect.bottom + 8
+            center_x = self.BOARD_WIDTH // 2
+
+            # Confirm button
+            self._show_confirm_rect = pygame.Rect(center_x - btn_w - btn_gap // 2, btn_y, btn_w, btn_h)
+            pygame.draw.rect(screen, (60, 100, 60), self._show_confirm_rect)
+            pygame.draw.rect(screen, (100, 180, 100), self._show_confirm_rect, 2)
+            confirm_text = render_text_fit(self._t("draw_confirm"), btn_w - 10, FONT_NAME, self._small_font_size, (255, 255, 255))
+            screen.blit(confirm_text, confirm_text.get_rect(center=self._show_confirm_rect.center))
+
+            # Cancel button
+            self._show_cancel_rect = pygame.Rect(center_x + btn_gap // 2, btn_y, btn_w, btn_h)
+            pygame.draw.rect(screen, (100, 60, 60), self._show_cancel_rect)
+            pygame.draw.rect(screen, (180, 100, 100), self._show_cancel_rect, 2)
+            cancel_text = render_text_fit(self._t("deck_back"), btn_w - 10, FONT_NAME, self._small_font_size, (255, 255, 255))
+            screen.blit(cancel_text, cancel_text.get_rect(center=self._show_cancel_rect.center))
 
     def _handle_board_click(self, x: int, y: int) -> BoardClickResult | None:
         """
@@ -1614,6 +1731,9 @@ class GameDisplay:
                 self._send_hand_card_to_archive()
             elif result == "play_support":
                 self._play_support_card()
+            elif result == "show_card":
+                self._menu_manager.close_group(MenuId.HAND_MENU)
+                self.enter_show_mode()
             return
 
         # handle board menu clicks
@@ -1686,6 +1806,19 @@ class GameDisplay:
         if self._board_mode_handler.handle_current_mode_click(x, y):
             return
 
+        # handle show mode clicks
+        if self._show_mode:
+            # Check confirm/cancel buttons
+            if self._show_confirm_rect and self._show_confirm_rect.collidepoint(x, y):
+                self._confirm_show_mode()
+                return
+            if self._show_cancel_rect and self._show_cancel_rect.collidepoint(x, y):
+                self.exit_show_mode()
+                return
+            # Check hand area for toggling cards
+            self._handle_show_mode_hand_click(x, y)
+            return
+
         # check if click is on info panel card image
         if hasattr(self, '_info_card_rect') and self._info_card_rect.collidepoint(x, y):
             if self.selected_card is not None and not self.selected_card_hidden:
@@ -1696,6 +1829,17 @@ class GameDisplay:
         if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
             self._dispatch(GameAction("switch_turn"))
             self._update_language()
+            return
+
+        # check if click is on die toss button
+        if self._die_button_rect and self._die_button_rect.collidepoint(x, y):
+            import random
+            result = random.randint(1, 6)
+            msg = self._t("die_result", name=self.engine.player.name, result=result)
+            self._opponent_notification = msg
+            self._opponent_notification_timer = 3.0
+            if self._network and self._network.state == ConnectionState.IN_GAME:
+                self._network.send_message({"type": "die_roll", "name": self.engine.player.name, "result": result})
             return
 
         # check if click is on board area
@@ -1957,6 +2101,11 @@ class GameDisplay:
             self.engine.board.opponent_zone.main_deck.shuffle()
             self.engine.board.opponent_zone.cheer_deck.shuffle()
 
+        # Auto-load LIFE from cheer deck based on oshi's life value
+        for zone in (self.engine.board.player_zone, self.engine.board.opponent_zone):
+            if zone.oshi and "life" in zone.oshi.data:
+                zone.add_cheer_to_life(zone.oshi.data["life"])
+
         # Clear selection state
         self.selected_card = None
         self.selected_pile = None
@@ -2061,8 +2210,12 @@ class GameDisplay:
                         if self._connection_screen:
                             self._connection_screen.handle_event(event)
                     elif self._state == GameState.GAME:
-                        active_input = self._menu_manager.get_active_input_menu()
-                        if active_input is not None:
+                        if self._show_mode:
+                            if event.key == pygame.K_ESCAPE:
+                                self.exit_show_mode()
+                            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                                self._confirm_show_mode()
+                        elif (active_input := self._menu_manager.get_active_input_menu()) is not None:
                             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                                 self._menu_manager.execute_input_confirm(self, active_input)
                                 self._menu_manager.close_group(active_input)

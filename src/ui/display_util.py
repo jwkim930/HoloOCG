@@ -263,6 +263,7 @@ HIGHLIGHT_COLORS = {
     "support": (100, 255, 100),      # Green - valid support attachment targets
     "move": (100, 180, 255),         # Blue - valid move destinations
     "placement": (200, 200, 100),    # Light yellow - placement zones
+    "show": (0, 200, 255),            # Cyan - show to opponent selection
 }
 
 

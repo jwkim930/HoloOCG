@@ -247,6 +247,7 @@ class MenuManager:
             MenuButton("to_deck", "to_deck", (80, 80, 100), (110, 110, 130)),
             MenuButton("all_to_deck", "all_to_deck", (100, 80, 80), (130, 110, 110)),
             MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+            MenuButton("show_card", "show_card", (80, 100, 120), (110, 130, 150)),
         ]
         self._menus[MenuId.HAND_MENU].open(pos, buttons, context=ContextData(card=card))
 
