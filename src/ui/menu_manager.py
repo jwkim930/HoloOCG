@@ -1,5 +1,6 @@
 """Unified menu management for the game display."""
 
+from dataclasses import dataclass, field
 from typing import Callable, Optional, TYPE_CHECKING
 import pygame
 
@@ -15,6 +16,17 @@ from src.ui.context_menu import (
 )
 
 
+@dataclass
+class MenuDef:
+    """Single source of truth for a menu's registration metadata."""
+    config: MenuConfig = field(default_factory=MenuConfig)
+    parent: Optional[MenuId] = None
+    is_input: bool = False
+    confirm_action: Optional[str] = None
+    is_top_level: bool = False
+    draw_priority: int = 0
+
+
 class MenuManager:
     """
     Manages all context menus in the game.
@@ -27,73 +39,49 @@ class MenuManager:
     (button configs, conditional visibility, positioning).
     """
 
-    # Parent-child relationships for close_group
-    _CHILDREN: dict[MenuId, list[MenuId]] = {
-        MenuId.DECK_DROPDOWN: [MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT],
-        MenuId.BOARD_MENU: [MenuId.BOARD_MENU_DAMAGE_INPUT, MenuId.BOARD_MENU_RECOVER_INPUT],
-        MenuId.CHEER_MENU: [MenuId.CHEER_MENU_INPUT],
+    # Single source of truth for all menu registrations
+    _MENU_DEFS: dict[MenuId, MenuDef] = {
+        MenuId.DECK_DROPDOWN:            MenuDef(config=MenuConfig(width=160), is_top_level=True, draw_priority=0),
+        MenuId.DECK_DROPDOWN_DRAW_INPUT: MenuDef(parent=MenuId.DECK_DROPDOWN, is_input=True, confirm_action="deck_draw_n_confirm", draw_priority=1),
+        MenuId.DECK_DROPDOWN_PEEK_INPUT: MenuDef(parent=MenuId.DECK_DROPDOWN, is_input=True, confirm_action="peek_deck_confirm", draw_priority=2),
+        MenuId.PEEK_DECK_CONTEXT_MENU:   MenuDef(draw_priority=3),
+        MenuId.HOLO_POWER_MENU:          MenuDef(is_input=True, confirm_action="holo_power_archive_confirm", is_top_level=True, draw_priority=4),
+        MenuId.HAND_MENU:                MenuDef(config=MenuConfig(width=160), is_top_level=True, draw_priority=5),
+        MenuId.BOARD_MENU:               MenuDef(is_top_level=True, draw_priority=6),
+        MenuId.BOARD_MENU_DAMAGE_INPUT:  MenuDef(parent=MenuId.BOARD_MENU, is_input=True, confirm_action="board_damage_confirm", draw_priority=7),
+        MenuId.BOARD_MENU_RECOVER_INPUT: MenuDef(parent=MenuId.BOARD_MENU, is_input=True, confirm_action="board_recover_confirm", draw_priority=8),
+        MenuId.CHEER_MENU:               MenuDef(is_top_level=True, draw_priority=9),
+        MenuId.CHEER_MENU_INPUT:         MenuDef(parent=MenuId.CHEER_MENU, is_input=True, confirm_action="cheer_to_life_confirm", draw_priority=10),
+        MenuId.LIFE_MENU:                MenuDef(draw_priority=11),
     }
-    _PARENT_OF: dict[MenuId, MenuId] = {
-        child: parent
-        for parent, children in _CHILDREN.items()
-        for child in children
-    }
-
-    # Menus that have text input
-    _INPUT_MENUS = [
-        MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
-        MenuId.HOLO_POWER_MENU,
-        MenuId.CHEER_MENU_INPUT,
-        MenuId.BOARD_MENU_DAMAGE_INPUT,
-        MenuId.BOARD_MENU_RECOVER_INPUT
-    ]
-
-    # Confirm action strings returned by handle_menu_click for input menus
-    _CONFIRM_ACTIONS: dict[MenuId, str] = {
-        MenuId.DECK_DROPDOWN_DRAW_INPUT: "deck_draw_n_confirm",
-        MenuId.DECK_DROPDOWN_PEEK_INPUT: "peek_deck_confirm",
-        MenuId.HOLO_POWER_MENU: "holo_power_archive_confirm",
-        MenuId.CHEER_MENU_INPUT: "cheer_to_life_confirm",
-        MenuId.BOARD_MENU_DAMAGE_INPUT: "board_damage_confirm",
-        MenuId.BOARD_MENU_RECOVER_INPUT: "board_recover_confirm",
-    }
-
-    # Draw order (z-order)
-    _DRAW_ORDER = [
-        MenuId.DECK_DROPDOWN, MenuId.DECK_DROPDOWN_DRAW_INPUT, MenuId.DECK_DROPDOWN_PEEK_INPUT,
-        MenuId.PEEK_DECK_CONTEXT_MENU,
-        MenuId.HOLO_POWER_MENU,
-        MenuId.HAND_MENU,
-        MenuId.BOARD_MENU, MenuId.BOARD_MENU_DAMAGE_INPUT, MenuId.BOARD_MENU_RECOVER_INPUT,
-        MenuId.CHEER_MENU, MenuId.CHEER_MENU_INPUT,
-        MenuId.LIFE_MENU
-    ]
-
-    # Top-level menus (for is_any_menu_open)
-    _TOP_LEVEL_MENUS = [
-        MenuId.DECK_DROPDOWN, MenuId.HAND_MENU, MenuId.BOARD_MENU,
-        MenuId.CHEER_MENU, MenuId.HOLO_POWER_MENU,
-    ]
 
     def __init__(self, engine: GameEngine, locale_func: Callable[[str], str]):
         self._engine = engine
         self._t = locale_func
 
-        # Registry of all menus
+        # Derive all registries from _MENU_DEFS
         self._menus: dict[MenuId, ContextMenu] = {
-            MenuId.DECK_DROPDOWN: ContextMenu(MenuConfig(width=160), self._t),
-            MenuId.DECK_DROPDOWN_DRAW_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.DECK_DROPDOWN_PEEK_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.PEEK_DECK_CONTEXT_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.HAND_MENU: ContextMenu(MenuConfig(width=160), self._t),
-            MenuId.BOARD_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.BOARD_MENU_DAMAGE_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.BOARD_MENU_RECOVER_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.CHEER_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.CHEER_MENU_INPUT: ContextMenu(MenuConfig(), self._t),
-            MenuId.HOLO_POWER_MENU: ContextMenu(MenuConfig(), self._t),
-            MenuId.LIFE_MENU: ContextMenu(MenuConfig(), self._t)
+            mid: ContextMenu(defn.config, self._t)
+            for mid, defn in self._MENU_DEFS.items()
         }
+        self._children: dict[MenuId, list[MenuId]] = {}
+        for mid, defn in self._MENU_DEFS.items():
+            if defn.parent is not None:
+                self._children.setdefault(defn.parent, []).append(mid)
+        self._parent_of: dict[MenuId, MenuId] = {
+            child: parent
+            for parent, children in self._children.items()
+            for child in children
+        }
+        sorted_ids = sorted(self._MENU_DEFS.keys(), key=lambda m: self._MENU_DEFS[m].draw_priority)
+        self._draw_order: list[MenuId] = sorted_ids
+        self._input_menus: list[MenuId] = [mid for mid in sorted_ids if self._MENU_DEFS[mid].is_input]
+        self._confirm_actions: dict[MenuId, str] = {
+            mid: defn.confirm_action
+            for mid, defn in self._MENU_DEFS.items()
+            if defn.confirm_action is not None
+        }
+        self._top_level: list[MenuId] = [mid for mid in sorted_ids if self._MENU_DEFS[mid].is_top_level]
 
     # ========== Generic State Queries ==========
 
@@ -101,7 +89,7 @@ class MenuManager:
         return self._menus[menu_id].is_open()
 
     def is_any_menu_open(self) -> bool:
-        return any(self._menus[mid].is_open() for mid in self._TOP_LEVEL_MENUS)
+        return any(self._menus[mid].is_open() for mid in self._top_level)
 
     # ========== Generic Close ==========
 
@@ -111,9 +99,9 @@ class MenuManager:
 
     def close_group(self, menu_id: MenuId):
         """Close menu + all children. If menu_id is a child, finds parent first."""
-        root = self._PARENT_OF.get(menu_id, menu_id)
+        root = self._parent_of.get(menu_id, menu_id)
         self._menus[root].close()
-        for child in self._CHILDREN.get(root, []):
+        for child in self._children.get(root, []):
             self._menus[child].close()
 
     # ========== Generic Click Handling ==========
@@ -124,12 +112,12 @@ class MenuManager:
         Returns action string, or None (already handled outside/close).
         """
         # Check input children first
-        for child_id in self._CHILDREN.get(menu_id, []):
+        for child_id in self._children.get(menu_id, []):
             child = self._menus[child_id]
             if child.is_open():
                 result = child.handle_click(pos)
                 if result == "input_confirm":
-                    return self._CONFIRM_ACTIONS.get(child_id)
+                    return self._confirm_actions.get(child_id)
                 elif result == "input_activate":
                     return None
                 elif result == "outside":
@@ -140,7 +128,7 @@ class MenuManager:
         menu = self._menus[menu_id]
         result = menu.handle_click(pos)
         if result == "input_confirm":
-            return self._CONFIRM_ACTIONS.get(menu_id)
+            return self._confirm_actions.get(menu_id)
         elif result == "input_activate":
             return None
         elif result == "outside":
@@ -160,7 +148,7 @@ class MenuManager:
 
     def get_active_input_menu(self) -> Optional[MenuId]:
         """Return the MenuId of the currently active input menu, or None."""
-        for menu_id in self._INPUT_MENUS:
+        for menu_id in self._input_menus:
             menu = self._menus[menu_id]
             if menu.is_open() and menu.input_active:
                 return menu_id
@@ -168,14 +156,14 @@ class MenuManager:
 
     def handle_text_input(self, char: str):
         """Handle text input for the active input menu."""
-        for menu_id in self._INPUT_MENUS:
+        for menu_id in self._input_menus:
             if self._menus[menu_id].input_active:
                 self._menus[menu_id].append_input_char(char)
                 return
 
     def handle_backspace(self):
         """Handle backspace for the active input menu."""
-        for menu_id in self._INPUT_MENUS:
+        for menu_id in self._input_menus:
             if self._menus[menu_id].input_active:
                 self._menus[menu_id].backspace_input()
                 return
@@ -212,7 +200,7 @@ class MenuManager:
 
     def draw_all(self, screen: pygame.Surface):
         """Draw all open menus in correct z-order."""
-        for menu_id in self._DRAW_ORDER:
+        for menu_id in self._draw_order:
             self._menus[menu_id].draw(screen)
 
     # ========== Domain-Specific Open Methods ==========

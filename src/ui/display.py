@@ -940,6 +940,23 @@ class GameDisplay:
         self._card_info_panel.draw_embedded(screen, self.selected_card)
         self._info_card_rect = self._card_info_panel.get_card_rect()
 
+    def _calc_hand_layout(self) -> tuple[int, int, int, int]:
+        """Return (start_x, spacing, card_width, card_height) for the hand area."""
+        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
+        card_width = int(card_height * 400 / 559)
+        num_cards = len(self.engine.player.hand)
+        total_cards_width = num_cards * card_width
+        available_width = self.panel_width - 2 * self.HAND_PADDING
+
+        if total_cards_width <= available_width:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
+            spacing = card_width
+        else:
+            start_x = self.BOARD_WIDTH + self.HAND_PADDING
+            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
+
+        return start_x, spacing, card_width, card_height
+
     def _draw_hand(self, screen: pygame.Surface):
         """Draw the player's hand at the bottom right."""
         hand_y = self.info_panel_height
@@ -955,23 +972,7 @@ class GameDisplay:
             screen.blit(text, text_rect)
             return
 
-        # calculate card dimensions (fit 6 cards)
-        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
-        card_width = int(card_height * 400 / 559)  # Maintain aspect ratio
-
-        # calculate spacing
-        num_cards = len(self.engine.player.hand)
-        total_cards_width = num_cards * card_width
-        available_width = self.panel_width - 2 * self.HAND_PADDING
-
-        if total_cards_width <= available_width:
-            # cards fit without overlap - center them
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
-            spacing = card_width
-        else:
-            # overlap cards
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING
-            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
+        start_x, spacing, card_width, card_height = self._calc_hand_layout()
 
         # draw each card
         for i, card in enumerate(self.engine.player.hand.cards):
@@ -1091,18 +1092,8 @@ class GameDisplay:
         if y < hand_y or not self.engine.player.hand:
             return
 
-        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
-        card_width = int(card_height * 400 / 559)
+        start_x, spacing, card_width, card_height = self._calc_hand_layout()
         num_cards = len(self.engine.player.hand)
-        total_cards_width = num_cards * card_width
-        available_width = self.panel_width - 2 * self.HAND_PADDING
-
-        if total_cards_width <= available_width:
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
-            spacing = card_width
-        else:
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING
-            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
 
         for i in range(num_cards - 1, -1, -1):
             card_x = start_x + i * spacing
@@ -1550,428 +1541,357 @@ class GameDisplay:
         # close it on board click (excluding info panel)
         return "close"
 
-    def _handle_click(self, pos: tuple[int, int]):
-        """Handle mouse click to select cards or toggle enlarged view."""
-        x, y = pos
+    # ========== Click Handler: Per-Region Handlers ==========
 
-        # if enlarged view is open, close it on any click
-        if self._show_enlarged_card:
-            self._show_enlarged_card = False
-            return
-
-        # handle peek mode click
-        if self.peek_mode:
-            result = self.handle_peek_mode_click(x, y)
-            if result == "close":
-                if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
-                    self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
-                else:
-                    self.close_peek_mode()
-                    # clear info panel
-                    self.selected_card = None
-                    self.selected_card_hidden = False
-                    self.selected_pile = None
-                    self.selected_pile_cards = None
-                return
-            elif result.startswith("card:"):
-                i = int(result.split(':')[1])
-                card = self.peek_cards.cards[i]
-                # first click should select and show info
-                if card is not self.selected_card:
-                    self.selected_card = card
-                    self.selected_card_hidden = False
-                    return
-                else:
-                    # second click — open context menu based on source
-                    if self._peek_is_opponent:
-                        return  # no actions for opponent view
-                    if self._peek_source == "stack":
-                        is_cheer = card.card_type == "cheer"
-                        buttons = [
-                            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100),
-                                       visible=not is_cheer),
-                            MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
-                            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
-                        ]
-                    elif self._peek_source == "deck":
-                        buttons = [
-                            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
-                            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
-                            MenuButton("to_deck_bottom", "to_deck_bottom", (70, 70, 100), (100, 100, 130)),
-                        ]
-                    elif self._peek_source == "archive":
-                        buttons = [
-                            MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
-                        ]
-                        if card.card_type != "cheer":
-                            buttons.append(
-                                MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)))
-                        buttons.append(
-                            MenuButton("to_stage", "to_stage", (90, 70, 100), (120, 100, 130)))
-                    elif self._peek_source == "support":
-                        buttons = [
-                            MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
-                        ]
-                        if card.data.get("subtype", "") in ("tool", "mascot", "fan"):
-                            buttons.append(
-                                MenuButton("attach_support", "attach_support",
-                                           (80, 100, 80), (110, 130, 110)))
-                    else:
-                        return
-                    self._menu_manager.open_peek_context_menu((x, y), card, buttons)
-                    return
-            elif result == "ignore":
-                # do nothing (let code below handle click)
-                pass
-
-        # handle peek context menu clicks
-        if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.PEEK_DECK_CONTEXT_MENU, (x, y))
-            ctx = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU)
-            if result == "outside":
-                pass
-            elif result == "to_hand":
-                card = ctx.card
-                if self._peek_source == "deck":
-                    self.dispatch(GameAction("deck_peek_to_hand", ActionParams(uid=card.uid)))
+    def _handle_peek_click(self, x: int, y: int) -> bool:
+        """Handle click in peek mode. Returns True if consumed."""
+        result = self.handle_peek_mode_click(x, y)
+        if result == "close":
+            if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+                self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
+            else:
+                self.close_peek_mode()
+                self.selected_card = None
+                self.selected_card_hidden = False
+                self.selected_pile = None
+                self.selected_pile_cards = None
+            return True
+        elif result.startswith("card:"):
+            i = int(result.split(':')[1])
+            card = self.peek_cards.cards[i]
+            if card is not self.selected_card:
+                self.selected_card = card
+                self.selected_card_hidden = False
+                return True
+            else:
+                if self._peek_is_opponent:
+                    return True
+                if self._peek_source == "stack":
+                    is_cheer = card.card_type == "cheer"
+                    buttons = [
+                        MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100),
+                                   visible=not is_cheer),
+                        MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
+                        MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+                    ]
+                elif self._peek_source == "deck":
+                    buttons = [
+                        MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)),
+                        MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+                        MenuButton("to_deck_bottom", "to_deck_bottom", (70, 70, 100), (100, 100, 130)),
+                    ]
                 elif self._peek_source == "archive":
-                    self.dispatch(GameAction("archive_to_hand", ActionParams(uid=card.uid)))
-                elif self._peek_source == "stack" and self._peek_slot_data:
-                    slot_name = self._peek_stack_slot_name()
-                    back_idx = self._peek_stack_back_index()
-                    self.dispatch(GameAction("stack_to_hand", ActionParams(
-                        uid=card.uid, slot=slot_name, back_index=back_idx)))
-                self.peek_cards.remove(card)
-                self.selected_card = None
-            elif result == "to_archive":
-                card = ctx.card
-                if self._peek_source == "deck":
-                    self.dispatch(GameAction("deck_peek_to_archive", ActionParams(uid=card.uid)))
+                    buttons = [
+                        MenuButton("to_deck", "to_deck", (70, 70, 100), (100, 100, 130)),
+                    ]
+                    if card.card_type != "cheer":
+                        buttons.append(
+                            MenuButton("to_hand", "to_hand", (70, 100, 70), (100, 130, 100)))
+                    buttons.append(
+                        MenuButton("to_stage", "to_stage", (90, 70, 100), (120, 100, 130)))
                 elif self._peek_source == "support":
-                    self._archive_support_card(card)
-                elif self._peek_source == "stack" and self._peek_slot_data:
-                    slot_name = self._peek_stack_slot_name()
-                    back_idx = self._peek_stack_back_index()
-                    self.dispatch(GameAction("stack_to_archive", ActionParams(
-                        uid=card.uid, slot=slot_name, back_index=back_idx)))
-                self.peek_cards.remove(card)
-                self.selected_card = None
-            elif result == "to_deck_bottom":
-                card = ctx.card
-                self.dispatch(GameAction("deck_peek_to_bottom", ActionParams(uid=card.uid)))
-                self.peek_cards.remove(card)
-                self.selected_card = None
-            elif result == "to_deck":
-                card = ctx.card
-                if self._peek_source == "archive":
-                    self.dispatch(GameAction("archive_to_deck", ActionParams(uid=card.uid)))
-                elif self._peek_source == "stack" and self._peek_slot_data:
-                    slot_name = self._peek_stack_slot_name()
-                    back_idx = self._peek_stack_back_index()
-                    self.dispatch(GameAction("stack_to_deck", ActionParams(
-                        uid=card.uid, slot=slot_name, back_index=back_idx)))
-                self.peek_cards.remove(card)
-                self.selected_card = None
-            elif result == "to_stage":
-                card = ctx.card
-                self._archive_card_to_stage(card)
-                self.close_peek_mode()
-                self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
-                return
-            elif result == "attach_support":
-                card = ctx.card
-                zone = self.engine.board.player_zone
-                self._board_mode_handler.enter_support_attach_mode(
-                    card, source=zone.support_in_effect)
-                self.close_peek_mode()
-                self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
-                return
+                    buttons = [
+                        MenuButton("to_archive", "to_archive", (100, 70, 70), (130, 100, 100)),
+                    ]
+                    if card.data.get("subtype", "") in ("tool", "mascot", "fan"):
+                        buttons.append(
+                            MenuButton("attach_support", "attach_support",
+                                       (80, 100, 80), (110, 130, 110)))
+                else:
+                    return True
+                self._menu_manager.open_peek_context_menu((x, y), card, buttons)
+                return True
+
+        # result == "ignore": fall through to check peek context menu
+        if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+            self._handle_peek_context_menu_click(x, y)
+            return True
+        return False
+
+    def _handle_peek_context_menu_click(self, x: int, y: int):
+        """Handle click on the PEEK_DECK_CONTEXT_MENU."""
+        result = self._menu_manager.handle_menu_click(MenuId.PEEK_DECK_CONTEXT_MENU, (x, y))
+        ctx = self._menu_manager.get_context(MenuId.PEEK_DECK_CONTEXT_MENU)
+        if result == "outside":
+            pass
+        elif result == "to_hand":
+            card = ctx.card
+            if self._peek_source == "deck":
+                self.dispatch(GameAction("deck_peek_to_hand", ActionParams(uid=card.uid)))
+            elif self._peek_source == "archive":
+                self.dispatch(GameAction("archive_to_hand", ActionParams(uid=card.uid)))
+            elif self._peek_source == "stack" and self._peek_slot_data:
+                slot_name = self._peek_stack_slot_name()
+                back_idx = self._peek_stack_back_index()
+                self.dispatch(GameAction("stack_to_hand", ActionParams(
+                    uid=card.uid, slot=slot_name, back_index=back_idx)))
+            self.peek_cards.remove(card)
+            self.selected_card = None
+        elif result == "to_archive":
+            card = ctx.card
+            if self._peek_source == "deck":
+                self.dispatch(GameAction("deck_peek_to_archive", ActionParams(uid=card.uid)))
+            elif self._peek_source == "support":
+                self._archive_support_card(card)
+            elif self._peek_source == "stack" and self._peek_slot_data:
+                slot_name = self._peek_stack_slot_name()
+                back_idx = self._peek_stack_back_index()
+                self.dispatch(GameAction("stack_to_archive", ActionParams(
+                    uid=card.uid, slot=slot_name, back_index=back_idx)))
+            self.peek_cards.remove(card)
+            self.selected_card = None
+        elif result == "to_deck_bottom":
+            card = ctx.card
+            self.dispatch(GameAction("deck_peek_to_bottom", ActionParams(uid=card.uid)))
+            self.peek_cards.remove(card)
+            self.selected_card = None
+        elif result == "to_deck":
+            card = ctx.card
+            if self._peek_source == "archive":
+                self.dispatch(GameAction("archive_to_deck", ActionParams(uid=card.uid)))
+            elif self._peek_source == "stack" and self._peek_slot_data:
+                slot_name = self._peek_stack_slot_name()
+                back_idx = self._peek_stack_back_index()
+                self.dispatch(GameAction("stack_to_deck", ActionParams(
+                    uid=card.uid, slot=slot_name, back_index=back_idx)))
+            self.peek_cards.remove(card)
+            self.selected_card = None
+        elif result == "to_stage":
+            card = ctx.card
+            self._archive_card_to_stage(card)
+            self.close_peek_mode()
             self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
             return
-
-        # handle deck dropdown clicks
-        if self._menu_manager.is_open(MenuId.DECK_DROPDOWN):
-            result = self._menu_manager.handle_menu_click(MenuId.DECK_DROPDOWN, (x, y))
-            if result == "deck_draw_n_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_DRAW_INPUT)
-                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
-            elif result == "draw_1":
-                self.dispatch(GameAction("draw_cards", ActionParams(count=1)))
-                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
-            elif result == "draw_n":
-                self._menu_manager.open_deck_draw_n_input()
-            elif result == "shuffle":
-                deck = self.engine.board.player_zone.main_deck
-                deck.shuffle()
-                order = [c.uid for c in deck.cards]
-                self.dispatch(GameAction("shuffle_deck", ActionParams(order=order)))
-                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
-            elif result == "to_holo_power":
-                self.dispatch(GameAction("deck_to_holo_power"))
-                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
-            elif result == "peek_deck":
-                self._menu_manager.open_peek_deck_input()
-            elif result == "peek_deck_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_PEEK_INPUT)
-                self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+        elif result == "attach_support":
+            card = ctx.card
+            zone = self.engine.board.player_zone
+            self._board_mode_handler.enter_support_attach_mode(
+                card, source=zone.support_in_effect)
+            self.close_peek_mode()
+            self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
             return
+        self._menu_manager.close(MenuId.PEEK_DECK_CONTEXT_MENU)
 
-        # handle holo power menu clicks
-        if self._menu_manager.is_open(MenuId.HOLO_POWER_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.HOLO_POWER_MENU, (x, y))
-            if result == "holo_power_archive_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.HOLO_POWER_MENU)
-                self._menu_manager.close_group(MenuId.HOLO_POWER_MENU)
+    def _handle_deck_menu_click(self, x: int, y: int):
+        """Handle click when DECK_DROPDOWN is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.DECK_DROPDOWN, (x, y))
+        if result == "deck_draw_n_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_DRAW_INPUT)
+            self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+        elif result == "draw_1":
+            self.dispatch(GameAction("draw_cards", ActionParams(count=1)))
+            self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+        elif result == "draw_n":
+            self._menu_manager.open_deck_draw_n_input()
+        elif result == "shuffle":
+            deck = self.engine.board.player_zone.main_deck
+            deck.shuffle()
+            order = [c.uid for c in deck.cards]
+            self.dispatch(GameAction("shuffle_deck", ActionParams(order=order)))
+            self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+        elif result == "to_holo_power":
+            self.dispatch(GameAction("deck_to_holo_power"))
+            self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+        elif result == "peek_deck":
+            self._menu_manager.open_peek_deck_input()
+        elif result == "peek_deck_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.DECK_DROPDOWN_PEEK_INPUT)
+            self._menu_manager.close_group(MenuId.DECK_DROPDOWN)
+
+    def _handle_holo_power_menu_click(self, x: int, y: int):
+        """Handle click when HOLO_POWER_MENU is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.HOLO_POWER_MENU, (x, y))
+        if result == "holo_power_archive_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.HOLO_POWER_MENU)
+            self._menu_manager.close_group(MenuId.HOLO_POWER_MENU)
+
+    def _handle_hand_menu_click(self, x: int, y: int):
+        """Handle click when HAND_MENU is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.HAND_MENU, (x, y))
+        if result == "place_face_up":
+            self.enter_placement_mode(face_up=True)
+        elif result == "place_face_down":
+            self.enter_placement_mode(face_up=False)
+        elif result == "bloom":
+            self.enter_bloom_mode()
+        elif result == "to_deck":
+            self._send_hand_card_to_deck()
+        elif result == "to_deck_bottom":
+            self._send_hand_card_to_deck_bottom()
+        elif result == "all_to_deck":
+            self._send_all_hand_to_deck()
+        elif result == "to_archive":
+            self._send_hand_card_to_archive()
+        elif result == "play_support":
+            self._play_support_card()
+        elif result == "show_card":
+            self._menu_manager.close_group(MenuId.HAND_MENU)
+            self.enter_show_mode()
+
+    def _handle_board_menu_click(self, x: int, y: int):
+        """Handle click when BOARD_MENU is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.BOARD_MENU, (x, y))
+        if result == "move":
+            self.enter_move_mode()
+        elif result == "flip":
+            self._flip_board_card()
+        elif result == "view_stack":
+            self._open_stack_peek()
+        elif result == "damage":
+            self._menu_manager.open_board_damage_input()
+        elif result == "board_damage_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_DAMAGE_INPUT)
+            self._menu_manager.close_group(MenuId.BOARD_MENU)
+        elif result == "reset_damage":
+            self._menu_manager.open_board_recover_input()
+        elif result == "board_recover_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_RECOVER_INPUT)
+            self._menu_manager.close_group(MenuId.BOARD_MENU)
+        elif result in ("rest", "wake"):
+            ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
+            if ctx and ctx.slot_name and ctx.zone:
+                self.dispatch(GameAction("rest_wake", ActionParams(
+                    slot=ctx.slot_name, back_index=ctx.back_index,
+                    resting=(result == "rest"))))
+            self._menu_manager.close_group(MenuId.BOARD_MENU)
+        elif result == "to_archive":
+            self._move_to_archive()
+        elif result == "to_hand":
+            self._move_to_hand()
+
+    def _handle_cheer_menu_click(self, x: int, y: int):
+        """Handle click when CHEER_MENU is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.CHEER_MENU, (x, y))
+        if result == "to_holomem":
+            self.enter_cheer_mode()
+        elif result == "to_life":
+            self._menu_manager.open_cheer_add_life_dropdown()
+        elif result == "cheer_to_life_confirm":
+            self._menu_manager.execute_input_confirm(self, MenuId.CHEER_MENU_INPUT)
+            self._menu_manager.close_group(MenuId.CHEER_MENU)
+        elif result == "view_top":
+            self._board_mode_handler.view_cheer_top()
+            self._menu_manager.close_group(MenuId.CHEER_MENU)
+
+    def _handle_life_menu_click(self, x: int, y: int):
+        """Handle click when LIFE_MENU is open."""
+        result = self._menu_manager.handle_menu_click(MenuId.LIFE_MENU, (x, y))
+        if result == "view_top":
+            self._board_mode_handler.view_life_top()
+            self._menu_manager.close(MenuId.LIFE_MENU)
+        elif result == "to_holomem":
+            life_pile = self._menu_manager.get_context(MenuId.LIFE_MENU).cards
+            card = life_pile.peek()[0]
+            self._board_mode_handler.enter_cheer_mode(card, life_pile)
+            self._menu_manager.close(MenuId.LIFE_MENU)
+        elif result == "to_deck":
+            self.dispatch(GameAction("life_to_deck"))
+            self._menu_manager.close(MenuId.LIFE_MENU)
+        elif result == "outside":
+            self._menu_manager.close(MenuId.LIFE_MENU)
+
+    def _handle_show_mode_click(self, x: int, y: int):
+        """Handle click when show mode is active."""
+        if self._show_confirm_rect and self._show_confirm_rect.collidepoint(x, y):
+            self._confirm_show_mode()
             return
-
-        # handle hand menu clicks
-        if self._menu_manager.is_open(MenuId.HAND_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.HAND_MENU, (x, y))
-            if result == "place_face_up":
-                self.enter_placement_mode(face_up=True)
-            elif result == "place_face_down":
-                self.enter_placement_mode(face_up=False)
-            elif result == "bloom":
-                self.enter_bloom_mode()
-            elif result == "to_deck":
-                self._send_hand_card_to_deck()
-            elif result == "to_deck_bottom":
-                self._send_hand_card_to_deck_bottom()
-            elif result == "all_to_deck":
-                self._send_all_hand_to_deck()
-            elif result == "to_archive":
-                self._send_hand_card_to_archive()
-            elif result == "play_support":
-                self._play_support_card()
-            elif result == "show_card":
-                self._menu_manager.close_group(MenuId.HAND_MENU)
-                self.enter_show_mode()
+        if self._show_cancel_rect and self._show_cancel_rect.collidepoint(x, y):
+            self.exit_show_mode()
             return
+        self._handle_show_mode_hand_click(x, y)
 
-        # handle board menu clicks
-        if self._menu_manager.is_open(MenuId.BOARD_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.BOARD_MENU, (x, y))
-            if result == "move":
-                self.enter_move_mode()
-            elif result == "flip":
-                self._flip_board_card()
-            elif result == "view_stack":
-                self._open_stack_peek()
-            elif result == "damage":
-                self._menu_manager.open_board_damage_input()
-            elif result == "board_damage_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_DAMAGE_INPUT)
-                self._menu_manager.close_group(MenuId.BOARD_MENU)
-            elif result == "reset_damage":
-                self._menu_manager.open_board_recover_input()
-            elif result == "board_recover_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.BOARD_MENU_RECOVER_INPUT)
-                self._menu_manager.close_group(MenuId.BOARD_MENU)
-            elif result in ("rest", "wake"):
-                ctx = self._menu_manager.get_context(MenuId.BOARD_MENU)
-                if ctx and ctx.slot_name and ctx.zone:
-                    self.dispatch(GameAction("rest_wake", ActionParams(
-                        slot=ctx.slot_name, back_index=ctx.back_index,
-                        resting=(result == "rest"))))
-                self._menu_manager.close_group(MenuId.BOARD_MENU)
-            elif result == "to_archive":
-                self._move_to_archive()
-            elif result == "to_hand":
-                self._move_to_hand()
+    def _handle_board_area_click(self, x: int, y: int):
+        """Handle click in the board area (x < BOARD_WIDTH)."""
+        click_result = self._handle_board_click(x, y)
+        if not click_result:
             return
-
-        # handle cheer menu clicks
-        if self._menu_manager.is_open(MenuId.CHEER_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.CHEER_MENU, (x, y))
-            if result == "to_holomem":
-                self.enter_cheer_mode()
-            elif result == "to_life":
-                self._menu_manager.open_cheer_add_life_dropdown()
-            elif result == "cheer_to_life_confirm":
-                self._menu_manager.execute_input_confirm(self, MenuId.CHEER_MENU_INPUT)
-                self._menu_manager.close_group(MenuId.CHEER_MENU)
-            elif result == "view_top":
-                self._board_mode_handler.view_cheer_top()
-                self._menu_manager.close_group(MenuId.CHEER_MENU)
-            return
-
-        # handle life menu clicks
-        if self._menu_manager.is_open(MenuId.LIFE_MENU):
-            result = self._menu_manager.handle_menu_click(MenuId.LIFE_MENU, (x, y))
-            if result == "view_top":
-                self._board_mode_handler.view_life_top()
-                self._menu_manager.close(MenuId.LIFE_MENU)
-            elif result == "to_holomem":
-                life_pile = self._menu_manager.get_context(MenuId.LIFE_MENU).cards
-                card = life_pile.peek()[0]
-                self._board_mode_handler.enter_cheer_mode(card, life_pile)
-                self._menu_manager.close(MenuId.LIFE_MENU)
-            elif result == "to_deck":
-                self.dispatch(GameAction("life_to_deck"))
-                self._menu_manager.close(MenuId.LIFE_MENU)
-            elif result == "outside":
-                self._menu_manager.close(MenuId.LIFE_MENU)
-            return
-
-        # handle board interaction modes (cheer, support attach, move, bloom, placement)
-        if self._board_mode_handler.handle_current_mode_click(x, y):
-            return
-
-        # handle show mode clicks
-        if self._show_mode:
-            # Check confirm/cancel buttons
-            if self._show_confirm_rect and self._show_confirm_rect.collidepoint(x, y):
-                self._confirm_show_mode()
+        if click_result.is_card:
+            if click_result.card is self.selected_card:
+                if not click_result.is_opponent and click_result.slot != "oshi":
+                    self._open_board_menu((x + 10, y + 10), click_result.slot, click_result.zone,
+                                         back_index=click_result.back_index)
+                elif click_result.is_opponent:
+                    slot_data = self._board_mode_handler.get_slot_data(
+                        click_result.slot, click_result.zone,
+                        back_index=click_result.back_index)
+                    if slot_data:
+                        stacked = slot_data.get("stacked_cards", Deck()).copy()
+                        stacked.add_to_top(slot_data.get("attached_supports", Deck()))
+                        stacked.add_to_top(slot_data.get("attached_cheers", Deck()))
+                        if stacked:
+                            self.enter_peek_mode(stacked.cards, "stack", is_opponent=True)
                 return
-            if self._show_cancel_rect and self._show_cancel_rect.collidepoint(x, y):
-                self.exit_show_mode()
+            self.selected_card = click_result.card
+            self.selected_card_hidden = click_result.is_opponent and not click_result.face_up
+            self.selected_pile = None
+            self.selected_pile_cards = None
+        elif click_result.is_pile:
+            if click_result.pile_name == "main_deck" and not click_result.is_opponent:
+                deck_x, deck_y, deck_w, deck_h = self.transform_zone_pos(
+                    self.ZONE_DECK, self.BOARD_HALF_HEIGHT, False)
+                dropdown_x = deck_x + deck_w // 2 - 80
+                dropdown_y = deck_y + deck_h + 5
+                self._menu_manager.open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
                 return
-            # Check hand area for toggling cards
-            self._handle_show_mode_hand_click(x, y)
-            return
+            if click_result.pile_name == "holo_power" and not click_result.is_opponent:
+                self._menu_manager.open_holo_power_menu((x + 10, y + 10))
+                return
+            if click_result.pile_name == "cheer_deck" and not click_result.is_opponent:
+                cheer_x, cheer_y, cheer_w, cheer_h = self.transform_zone_pos(
+                    self.ZONE_CHEER_DECK, self.BOARD_HALF_HEIGHT, False)
+                menu_x = cheer_x + cheer_w + 5
+                menu_y = cheer_y + cheer_h // 2 - 40
+                self._menu_manager.open_cheer_menu((menu_x, menu_y))
+                return
+            if click_result.pile_name == "support_in_effect":
+                pile = click_result.pile
+                if pile:
+                    if (self.selected_pile == "support_in_effect" and
+                        self.selected_pile_cards is pile):
+                        is_opp = click_result.is_opponent
+                        self.enter_peek_mode(pile.cards, "support", is_opp)
+                        return
+                    self.selected_card = pile.peek()[0]
+                    self.selected_card_hidden = False
+                    self.selected_pile = "support_in_effect"
+                    self.selected_pile_cards = pile
+                return
+            if click_result.pile_name == "archive":
+                pile = click_result.pile
+                if pile:
+                    if (self.selected_pile == "archive" and
+                        self.selected_pile_cards is pile):
+                        is_opp = click_result.is_opponent
+                        self.enter_peek_mode(pile.cards, "archive", is_opp)
+                        return
+                    self.selected_card = pile.peek()[0]
+                    self.selected_card_hidden = False
+                    self.selected_pile = "archive"
+                    self.selected_pile_cards = pile
+                return
+            if click_result.pile_name == "life" and not click_result.is_opponent:
+                pile = click_result.pile
+                if pile:
+                    ax, ay, aw, ah = self.transform_zone_pos((self.ZONE_LIFE[1], self.ZONE_LIFE[0],
+                                                              self.ZONE_LIFE[3], self.ZONE_LIFE[2]),
+                                                             self.BOARD_HALF_HEIGHT, False)
+                    menu_x = ax + aw - 10
+                    menu_y = ay + 20
+                    self._menu_manager.open_life_menu((menu_x, menu_y), pile)
+                return
+            self.selected_pile = click_result.pile_name
+            self.selected_pile_cards = click_result.pile
+            self.selected_card = None
 
-        # check if click is on info panel card image
-        if hasattr(self, '_info_card_rect') and self._info_card_rect.collidepoint(x, y):
-            if self.selected_card is not None and not self.selected_card_hidden:
-                self._show_enlarged_card = True
-            return
-
-        # check if click is on turn button
-        if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
-            self.dispatch(GameAction("switch_turn"))
-            self._update_language()
-            return
-
-        # check if click is on die toss button
-        if self._die_button_rect and self._die_button_rect.collidepoint(x, y):
-            import random
-            result = random.randint(1, 6)
-            msg = self._t("die_result", name=self.engine.player.name, result=result)
-            self._opponent_notification = msg
-            self._opponent_notification_timer = 3.0
-            if self._network and self._network.state == ConnectionState.IN_GAME:
-                self._network.send_message({"type": "die_roll", "name": self.engine.player.name, "result": result})
-            return
-
-        # check if click is on board area
-        if x < self.BOARD_WIDTH:
-            click_result = self._handle_board_click(x, y)
-            if click_result:
-                if click_result.is_card:
-                    if click_result.card is self.selected_card:
-                        if not click_result.is_opponent and click_result.slot != "oshi":
-                            # Re-click on player's card: open board menu
-                            self._open_board_menu((x + 10, y + 10), click_result.slot, click_result.zone,
-                                                 back_index=click_result.back_index)
-                        elif click_result.is_opponent:
-                            # Re-click on opponent's card: show stacked cards if any
-                            slot_data = self._board_mode_handler.get_slot_data(
-                                click_result.slot, click_result.zone,
-                                back_index=click_result.back_index)
-                            if slot_data:
-                                stacked = slot_data.get("stacked_cards", Deck()).copy()
-                                stacked.add_to_top(slot_data.get("attached_supports", Deck()))
-                                stacked.add_to_top(slot_data.get("attached_cheers", Deck()))
-                                if stacked:
-                                    self.enter_peek_mode(stacked.cards, "stack", is_opponent=True)
-                        return
-                    self.selected_card = click_result.card
-                    self.selected_card_hidden = click_result.is_opponent and not click_result.face_up
-                    self.selected_pile = None
-                    self.selected_pile_cards = None
-                elif click_result.is_pile:
-                    # open dropdown for player's main deck
-                    if click_result.pile_name == "main_deck" and not click_result.is_opponent:
-                        # position dropdown below the deck
-                        deck_x, deck_y, deck_w, deck_h = self.transform_zone_pos(
-                            self.ZONE_DECK, self.BOARD_HALF_HEIGHT, False)
-                        dropdown_x = deck_x + deck_w // 2 - 80  # center dropdown
-                        dropdown_y = deck_y + deck_h + 5
-                        self._menu_manager.open_deck_dropdown((dropdown_x, dropdown_y), click_result.zone)
-                        return
-                    # open context menu for player's holo Power
-                    if click_result.pile_name == "holo_power" and not click_result.is_opponent:
-                        self._menu_manager.open_holo_power_menu((x + 10, y + 10))
-                        return
-                    # open menu for player's cheer deck (to the right of the pile)
-                    if click_result.pile_name == "cheer_deck" and not click_result.is_opponent:
-                        cheer_x, cheer_y, cheer_w, cheer_h = self.transform_zone_pos(
-                            self.ZONE_CHEER_DECK, self.BOARD_HALF_HEIGHT, False)
-                        menu_x = cheer_x + cheer_w + 5
-                        menu_y = cheer_y + cheer_h // 2 - 40
-                        self._menu_manager.open_cheer_menu((menu_x, menu_y))
-                        return
-                    # handle support in effect pile
-                    if click_result.pile_name == "support_in_effect":
-                        pile = click_result.pile
-                        if pile:
-                            if (self.selected_pile == "support_in_effect" and
-                                self.selected_pile_cards is pile):
-                                is_opp = click_result.is_opponent
-                                self.enter_peek_mode(pile.cards, "support", is_opp)
-                                return
-                            # First click - show top card
-                            self.selected_card = pile.peek()[0]
-                            self.selected_card_hidden = False
-                            self.selected_pile = "support_in_effect"
-                            self.selected_pile_cards = pile
-                        return
-                    # handle archive pile (two-click pattern)
-                    if click_result.pile_name == "archive":
-                        pile = click_result.pile
-                        if pile:
-                            if (self.selected_pile == "archive" and
-                                self.selected_pile_cards is pile):
-                                is_opp = click_result.is_opponent
-                                self.enter_peek_mode(pile.cards, "archive", is_opp)
-                                return
-                            # First click - show top card
-                            self.selected_card = pile.peek()[0]
-                            self.selected_card_hidden = False
-                            self.selected_pile = "archive"
-                            self.selected_pile_cards = pile
-                        return
-                    # handle life pile
-                    if click_result.pile_name == "life" and not click_result.is_opponent:
-                        pile = click_result.pile
-                        if pile:
-                            ax, ay, aw, ah = self.transform_zone_pos((self.ZONE_LIFE[1], self.ZONE_LIFE[0],
-                                                                      self.ZONE_LIFE[3], self.ZONE_LIFE[2]),
-                                                                     self.BOARD_HALF_HEIGHT, False)
-                            menu_x = ax + aw - 10
-                            menu_y = ay + 20
-                            self._menu_manager.open_life_menu((menu_x, menu_y), pile)
-                        return
-                    self.selected_pile = click_result.pile_name
-                    self.selected_pile_cards = click_result.pile
-                    self.selected_card = None
-            return
-
+    def _handle_hand_area_click(self, x: int, y: int):
+        """Handle click in the hand area."""
         hand_y = self.info_panel_height
-
-        # check if click is in hand area
-        if y < hand_y:
+        if y < hand_y or not self.engine.player.hand:
             return
 
-        if not self.engine.player.hand:
-            return
-
-        # calculate card positions (same logic as _draw_hand)
-        card_height = self.HAND_HEIGHT - 2 * self.HAND_PADDING
-        card_width = int(card_height * 400 / 559)
-
+        start_x, spacing, card_width, card_height = self._calc_hand_layout()
         num_cards = len(self.engine.player.hand)
-        total_cards_width = num_cards * card_width
-        available_width = self.panel_width - 2 * self.HAND_PADDING
 
-        if total_cards_width <= available_width:
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING + (available_width - total_cards_width) // 2
-            spacing = card_width
-        else:
-            start_x = self.BOARD_WIDTH + self.HAND_PADDING
-            spacing = (available_width - card_width) // (num_cards - 1) if num_cards > 1 else 0
-
-        # check each card (reverse order for overlapping cards - top card first)
         for i in range(num_cards - 1, -1, -1):
             card_x = start_x + i * spacing
             card_y = hand_y + self.HAND_PADDING
@@ -1979,9 +1899,7 @@ class GameDisplay:
 
             if card_rect.collidepoint(x, y):
                 clicked_card = self.engine.player.hand.cards[i]
-                # If clicking on already selected card, open context menu
                 if clicked_card is self.selected_card:
-                    # Calculate menu height based on card type
                     level = clicked_card.data.get("level", "")
                     is_bloom = level in ("1st", "2nd")
                     is_placeable = clicked_card.card_type == "holomem" and level in ("debut", "spot")
@@ -1997,6 +1915,81 @@ class GameDisplay:
                 self.selected_pile = None
                 self.selected_pile_cards = None
                 return
+
+    # ========== Click Handler: Main Dispatcher ==========
+
+    def _handle_click(self, pos: tuple[int, int]):
+        """Handle mouse click — dispatches to per-region handlers."""
+        x, y = pos
+
+        if self._show_enlarged_card:
+            self._show_enlarged_card = False
+            return
+
+        # Peek mode + peek context menu (tightly coupled)
+        if self.peek_mode and self._handle_peek_click(x, y):
+            return
+        if self._menu_manager.is_open(MenuId.PEEK_DECK_CONTEXT_MENU):
+            self._handle_peek_context_menu_click(x, y)
+            return
+
+        # Open menus intercept all clicks
+        if self._menu_manager.is_open(MenuId.DECK_DROPDOWN):
+            self._handle_deck_menu_click(x, y)
+            return
+        if self._menu_manager.is_open(MenuId.HOLO_POWER_MENU):
+            self._handle_holo_power_menu_click(x, y)
+            return
+        if self._menu_manager.is_open(MenuId.HAND_MENU):
+            self._handle_hand_menu_click(x, y)
+            return
+        if self._menu_manager.is_open(MenuId.BOARD_MENU):
+            self._handle_board_menu_click(x, y)
+            return
+        if self._menu_manager.is_open(MenuId.CHEER_MENU):
+            self._handle_cheer_menu_click(x, y)
+            return
+        if self._menu_manager.is_open(MenuId.LIFE_MENU):
+            self._handle_life_menu_click(x, y)
+            return
+
+        # Board interaction modes
+        if self._board_mode_handler.handle_current_mode_click(x, y):
+            return
+
+        # Show mode
+        if self._show_mode:
+            self._handle_show_mode_click(x, y)
+            return
+
+        # Info panel card image
+        if hasattr(self, '_info_card_rect') and self._info_card_rect.collidepoint(x, y):
+            if self.selected_card is not None and not self.selected_card_hidden:
+                self._show_enlarged_card = True
+            return
+
+        # Turn button
+        if self._turn_button_rect and self._turn_button_rect.collidepoint(x, y):
+            self.dispatch(GameAction("switch_turn"))
+            self._update_language()
+            return
+
+        # Die toss button
+        if self._die_button_rect and self._die_button_rect.collidepoint(x, y):
+            import random
+            result = random.randint(1, 6)
+            msg = self._t("die_result", name=self.engine.player.name, result=result)
+            self._opponent_notification = msg
+            self._opponent_notification_timer = 3.0
+            if self._network and self._network.state == ConnectionState.IN_GAME:
+                self._network.send_message({"type": "die_roll", "name": self.engine.player.name, "result": result})
+            return
+
+        # Board area vs hand area
+        if x < self.BOARD_WIDTH:
+            self._handle_board_area_click(x, y)
+        else:
+            self._handle_hand_area_click(x, y)
 
     def _draw_loading_screen(self, screen: pygame.Surface, current: int, total: int):
         """Draw a loading screen with progress bar during deck builder initialization."""

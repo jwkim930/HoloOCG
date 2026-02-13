@@ -92,9 +92,6 @@ class ContextMenu:
         self._input_label_key: str = ""
         self._confirm_rect: Optional[pygame.Rect] = None
 
-        # For menus with submenus (e.g. support menu)
-        self._submenu: Optional['ContextMenu'] = None
-
     def open(self, pos: tuple[int, int], buttons: list[MenuButton],
              context: ContextData = None):
         """Open the menu at the given position with specified buttons."""
@@ -120,7 +117,7 @@ class ContextMenu:
         self._input_text = ""
 
     def close(self):
-        """Close the menu and any submenu."""
+        """Close the menu."""
         self._open = False
         self._buttons = []
         self.context = None
@@ -130,8 +127,6 @@ class ContextMenu:
         self._input_text = ""
         self._input_rect = None
         self._confirm_rect = None
-        if self._submenu:
-            self._submenu.close()
         pygame.key.stop_text_input()
 
     def is_open(self) -> bool:
@@ -154,13 +149,6 @@ class ContextMenu:
     def backspace_input(self):
         self._input_text = self._input_text[:-1]
 
-    def set_submenu(self, submenu: 'ContextMenu'):
-        """Set a submenu that can be opened from this menu."""
-        self._submenu = submenu
-
-    def get_submenu(self) -> Optional['ContextMenu']:
-        return self._submenu
-
     def draw(self, screen: pygame.Surface):
         """Draw the menu and any submenus."""
         if not self._open:
@@ -170,10 +158,6 @@ class ContextMenu:
             self._draw_input_menu(screen)
         else:
             self._draw_button_menu(screen)
-
-        # Draw submenu if open
-        if self._submenu and self._submenu.is_open():
-            self._submenu.draw(screen)
 
     def _draw_button_menu(self, screen: pygame.Surface):
         """Draw a menu with buttons."""
@@ -282,7 +266,6 @@ class ContextMenu:
             - Button key if a button was clicked
             - "input_activate" if input field was clicked
             - "input_confirm" if OK button was clicked (check input_text for value)
-            - "submenu:<key>" if submenu item was clicked
             - "outside" if clicked outside menu
             - None if menu is not open
         """
@@ -290,16 +273,6 @@ class ContextMenu:
             return None
 
         x, y = pos
-
-        # Check submenu first (it's on top)
-        if self._submenu and self._submenu.is_open():
-            result = self._submenu.handle_click(pos)
-            if result and result != "outside":
-                return f"submenu:{result}"
-            elif result == "outside":
-                # Close submenu but not main menu
-                self._submenu.close()
-                return None
 
         # Handle input menu
         if self._has_input:
