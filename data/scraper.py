@@ -5,6 +5,7 @@ import os
 import warnings
 from time import sleep
 import inspect
+import unicodedata
 
 from definitions import ROOT_DIR
 
@@ -12,6 +13,12 @@ from bs4 import BeautifulSoup
 
 EN_ROOT = "https://en.hololive-official-cardgame.com"
 JP_ROOT = "https://hololive-official-cardgame.com"
+
+
+def asciify(text):
+    if isinstance(text, str):
+        return unicodedata.normalize("NFKC", text)
+    return text
 
 
 def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save: str = None):
@@ -220,7 +227,8 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                             cost[c] = 1
                         else:
                             cost[c] += 1
-                    arts_name, damage = arts_text.split('\n')[0].split('　')
+                    arts_text_elems = arts_text.split('\n')[0].split('　')
+                    arts_name, damage = '　'.join(arts_text_elems[:-1]), arts_text_elems[-1]
                     bonus_damage = damage[-1] == '+'
                     if bonus_damage:
                         damage = damage[:-1]
@@ -383,7 +391,7 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             elif mode == 'cheer':
                 common_values = ["id", "type", "color"]
             for k in common_values:
-                assert result[k] == old_result[k], f"data with key {k} have different value"
+                assert asciify(result[k]) == asciify(old_result[k]), f"data with key {k} have different value"
             if language not in old_result:
                 old_result[language] = result[language]
                 # save result
@@ -394,16 +402,16 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
             else:
                 # check mandatory value
                 print(f"language data {language} already exists: update rarities, cardsets, and images")
-                assert result[language]["name"] == old_result[language]["name"], "data with key name have different value"
+                assert asciify(result[language]["name"]) == asciify(old_result[language]["name"]), "data with key name have different value"
                 match result["type"]:
                     case "oshi":
-                        assert result[language]["skills"] == old_result[language]["skills"], "data with key skills have different value"
+                        assert asciify(result[language]["skills"]) == asciify(old_result[language]["skills"]), "data with key skills have different value"
                     case "holomem":
                         for k in ["tags", "keywords", "arts", "extra"]:
-                            assert result[language][k] == old_result[language][k], f"data with key {k} have different value"
+                            assert asciify(result[language][k]) == asciify(old_result[language][k]), f"data with key {k} have different value"
                     case "support" | "cheer":
                         # ignore whitespace for checks
-                        assert "".join(result[language]["effect"].split()) == "".join(old_result[language]["effect"].split()), "data with key effect have different value"
+                        assert asciify("".join(result[language]["effect"].split())) == asciify("".join(old_result[language]["effect"].split())), "data with key effect have different value"
                 # check for duplicates
                 i = 0
                 while i < len(result[language]["rarities"]):
