@@ -901,6 +901,18 @@ class DeckBuilder:
                 scaled = pygame.transform.scale(back_img, (self.CARD_WIDTH, self.CARD_HEIGHT))
                 self.screen.blit(scaled, (card_x, card_y))
 
+            # Draw language warning marker
+            other_lang = 'jp' if self.lang.lower() == 'en' else 'en'
+            if other_lang not in card.data:
+                # Red circle at the centre with black boundary
+                centre_x = card_x + self.CARD_WIDTH / 2
+                centre_y = card_y + self.CARD_HEIGHT / 2
+                pygame.draw.circle(self.screen, (0, 0, 0), (centre_x, centre_y), self.CARD_WIDTH * 0.2)
+                pygame.draw.circle(self.screen, (255, 0, 0), (centre_x, centre_y), self.CARD_WIDTH * 0.18)
+                lang_warn_text = self._small_font.render("Lg" if self.lang.lower() == 'en' else "語", True, (255, 255, 255))
+                lang_warn_rect = lang_warn_text.get_rect(center=(centre_x, centre_y))
+                self.screen.blit(lang_warn_text, lang_warn_rect)
+
             # Show count in deck
             count = self._get_deck_count(card)
             if count > 0:
