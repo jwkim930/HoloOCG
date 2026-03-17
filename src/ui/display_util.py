@@ -113,45 +113,13 @@ def find_consistent_font_size(texts: list[str], max_width: int, max_height: int,
 
 
 def render_text_wrapped(text: str, max_width: int, color: tuple, font_name: str,
-                        max_height: int = 0, font_size: int = 0) -> tuple[list[pygame.Surface], int]:
-    """Render text wrapped to multiple lines, shrinking font if needed.
+                        max_height: int = 0, font_size: int = 32) -> tuple[list[pygame.Surface], int]:
+    """
+    Render text wrapped to multiple lines, shrinking font if needed.
 
     Returns a tuple of (list of line surfaces, line height).
-    If font_size is specified, uses that size directly without auto-shrinking.
+    If font_size is specified, uses that size as the maximum font size, still shrinking if necessary.
     """
-    if font_size > 0:
-        # use specified font size
-        font = pygame.font.SysFont(font_name, font_size)
-        line_height = font.get_linesize()
-
-        units = _split_text_for_wrap(text)
-        lines = []
-        current_line = ""
-
-        for unit in units:
-            if unit == '\n':
-                # explicit newline - flush current line and start new
-                if current_line:
-                    lines.append(font.render(current_line.strip(), True, color))
-                else:
-                    lines.append(font.render("", True, color))
-                current_line = ""
-                continue
-            test_line = current_line + unit
-            test_surface = font.render(test_line, True, color)
-            if test_surface.get_width() <= max_width:
-                current_line = test_line
-            else:
-                if current_line:
-                    lines.append(font.render(current_line.strip(), True, color))
-                current_line = unit.lstrip()
-
-        if current_line:
-            lines.append(font.render(current_line.strip(), True, color))
-
-        return lines, line_height
-
-    # auto-shrink mode
     min_size = 12
 
     for size in range(font_size, min_size - 1, -2):
@@ -187,7 +155,7 @@ def render_text_wrapped(text: str, max_width: int, color: tuple, font_name: str,
         if max_height <= 0 or total_height <= max_height:
             return lines, line_height
 
-    return lines, line_height
+    raise ValueError("text too long to render even at minimum size")
 
 
 def calc_centered_spacing(zone_width: int, item_width: int, count: int,

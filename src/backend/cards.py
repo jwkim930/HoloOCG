@@ -63,7 +63,9 @@ class Card:
                     return os.path.join(ROOT_DIR, images[i])
 
         # Fallback to lang parameter
-        if lang in ['en', 'jp']:
+        for lang in ['en', 'jp']:
+            if lang not in self.data:
+                continue
             rarities = self.data[lang]["rarities"]
             cardsets = self.data[lang]["cardset"]
             images = self.data[lang]["images"]
@@ -72,7 +74,9 @@ class Card:
                     return os.path.join(ROOT_DIR, images[i])
 
         # Fallback to first image in lang
-        if lang in ['en', 'jp']:
+        for lang in ['en', 'jp']:
+            if lang not in self.data:
+                continue
             images = self.data[lang]["images"]
             if images:
                 return os.path.join(ROOT_DIR, images[0])

@@ -1,0 +1,103 @@
+{
+  "lang": "en",
+  "oshi": {
+    "id": "hBP03-002",
+    "rarity": "SEC",
+    "cardset": "Booster Pack – Elite Spark",
+    "count": 1
+  },
+  "main": [
+    {
+      "id": "hBP03-017",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-021",
+      "rarity": "UR",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-020",
+      "rarity": "SR",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-018",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP04-092",
+      "rarity": "S",
+      "cardset": "Booster Pack – Curious Universe",
+      "count": 4
+    },
+    {
+      "id": "hBP03-106",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 2
+    },
+    {
+      "id": "hBP03-094",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-096",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-089",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 2
+    },
+    {
+      "id": "hBP03-090",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 2
+    },
+    {
+      "id": "hBP03-016",
+      "rarity": "C",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 6
+    },
+    {
+      "id": "hBP03-019",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 4
+    },
+    {
+      "id": "hBP03-085",
+      "rarity": "S",
+      "cardset": "Booster Pack – Elite Spark",
+      "count": 2
+    },
+    {
+      "id": "hBP04-102",
+      "rarity": "S",
+      "cardset": "Booster Pack – Curious Universe",
+      "count": 4
+    }
+  ],
+  "cheer": [
+    {
+      "id": "hY02-009",
+      "rarity": "P",
+      "cardset": "PROMO CARDS",
+      "count": 20
+    }
+  ]
+}

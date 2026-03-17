@@ -493,7 +493,7 @@ if __name__ == "__main__":
         path = os.path.join("cards", dirname)
         if not os.path.isdir(path):
             os.makedirs(path)
-    link = "https://hololive-official-cardgame.com/cardlist/?id=505&keyword=%E3%82%B9%E3%82%BF%E3%83%83%E3%83%95&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=1134&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=hPR&card_kind%5B0%5D=%E3%82%A8%E3%83%BC%E3%83%AB&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    # scrape(link, "support")
+    scrape(link, "cheer")
     # scrape_from_list(link, "cheer")

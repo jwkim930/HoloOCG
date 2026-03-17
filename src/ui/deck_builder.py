@@ -218,17 +218,19 @@ class DeckBuilder:
                 if filename.endswith(".json"):
                     card_id = filename[:-5]  # remove .json
                     try:
-                        # Load with default rarity/cardset for browsing
                         with open(os.path.join(subdir_path, filename), 'r', encoding='utf-8') as f:
                             data = json.load(f)
-                        # Get first available rarity/cardset
-                        lang_data = data.get(self.lang.lower(), data.get("en", {}))
-                        rarities = lang_data.get("rarities", [""])
-                        cardsets = lang_data.get("cardset", [""])
-                        rarity = rarities[0] if rarities else ""
-                        cardset = cardsets[0] if cardsets else ""
-                        card = Card(card_id, rarity, cardset, self.lang)
-                        self.all_cards.append(card)
+                        # If lang data doesn't exist, don't load
+                        if self.lang.lower() in data:
+                            # Load with default rarity/cardset for browsing
+                            # Get first available rarity/cardset
+                            lang_data = data.get(self.lang.lower(), {})
+                            rarities = lang_data.get("rarities", [""])
+                            cardsets = lang_data.get("cardset", [""])
+                            rarity = rarities[0] if rarities else ""
+                            cardset = cardsets[0] if cardsets else ""
+                            card = Card(card_id, rarity, cardset, self.lang)
+                            self.all_cards.append(card)
                     except (ValueError, json.JSONDecodeError):
                         pass
 
