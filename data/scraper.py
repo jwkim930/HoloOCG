@@ -114,33 +114,56 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
                     result["life"] = int(sib.text.strip())
 
             # skill info
-            oshi_skill = soup.find('div', class_='oshi skill')
             result["skill_powers"] = {}
-            text = oshi_skill.contents[1].text.strip()
-            i = text.index(']')
-            j = text.index('[', i)
-            oshi_power = text[text.index("：") + 1:i]
-            if '消費' in oshi_power:
-                # old standard
-                oshi_power = '-' + oshi_power[:-2]
-            result["skill_powers"]["oshi"] = int(oshi_power)
             result[language]["skills"] = {}
-            result[language]["skills"]["oshi"] = {}
-            result[language]["skills"]["oshi"]["name"] = text[i+1:j]
-            result[language]["skills"]["oshi"]["effect"] = text[j:]
+
+            oshi_skill = soup.find('div', class_='oshi skill')
+            if oshi_skill:
+                text = str(oshi_skill.contents[1]).strip()
+                i = text.index(']')
+                if "：" in text:
+                    # old standard
+                    oshi_power = text[text.index("：") + 1:i]
+                else:
+                    oshi_power = text[text.index(":") + 1:i]
+                if '消費' in oshi_power:
+                    # older standard
+                    oshi_power = '-' + oshi_power[:-2]
+                result["skill_powers"]["oshi"] = int(oshi_power)
+                result[language]["skills"]["oshi"] = {}
+                i = text.index('<span>')
+                j = text.index('</span>')
+                result[language]["skills"]["oshi"]["name"] = text[i+6:j]
+                result[language]["skills"]["oshi"]["effect"] = text[j+7:-4]
 
             sp_skill = soup.find('div', class_='sp skill')
-            text = sp_skill.contents[1].text.strip()
-            i = text.index(']')
-            j = text.index('[', i)
-            sp_power = text[text.index("：") + 1:i]
-            if '消費' in sp_power:
-                # old standard
-                sp_power = '-' + sp_power[:-2]
-            result["skill_powers"]["sp"] = int(sp_power)
-            result[language]["skills"]["sp"] = {}
-            result[language]["skills"]["sp"]["name"] = text[i + 1:j]
-            result[language]["skills"]["sp"]["effect"] = text[j:]
+            if sp_skill:
+                text = str(sp_skill.contents[1]).strip()
+                i = text.index(']')
+                if "：" in text:
+                    # old standard
+                    sp_power = text[text.index("：") + 1:i]
+                else:
+                    sp_power = text[text.index(":") + 1:i]
+                if '消費' in sp_power:
+                    # older standard
+                    sp_power = '-' + sp_power[:-2]
+                result["skill_powers"]["sp"] = int(sp_power)
+                result[language]["skills"]["sp"] = {}
+                i = text.index('<span>')
+                j = text.index('</span>')
+                result[language]["skills"]["sp"]["name"] = text[i + 6:j]
+                result[language]["skills"]["sp"]["effect"] = text[j + 7:-4]
+
+            stage_skill = soup.find('div', class_='stage skill')
+            if stage_skill:
+                text = str(stage_skill.contents[1]).strip()
+                # no holopower required for stage skill
+                result[language]["skills"]["stage"] = {}
+                i = text.index('<span>')
+                j = text.index('</span>')
+                result[language]["skills"]["stage"]["name"] = text[i + 6:j]
+                result[language]["skills"]["stage"]["effect"] = text[j + 7:-4]
         case "holomem":
             # also has info detail
             info_detail = soup.find('div', class_='info').find('dl', class_="info_Detail")
@@ -493,7 +516,7 @@ if __name__ == "__main__":
         path = os.path.join("cards", dirname)
         if not os.path.isdir(path):
             os.makedirs(path)
-    link = "https://hololive-official-cardgame.com/cardlist/?id=1134&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=hPR&card_kind%5B0%5D=%E3%82%A8%E3%83%BC%E3%83%AB&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=1787&keyword=&attribute%5B0%5D=all&expansion_name=hBP07&card_kind%5B0%5D=%E6%8E%A8%E3%81%97%E3%83%9B%E3%83%AD%E3%83%A1%E3%83%B3&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "cheer")
+    scrape(link, "oshi")
     # scrape_from_list(link, "cheer")

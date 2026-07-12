@@ -417,17 +417,22 @@ class CardInfoPanel:
         skills = lang_data.get("skills", {})
         skill_powers = data.get("skill_powers", {})
 
-        skill_effects = [skills.get(st, {}).get("effect", "") for st in ["oshi", "sp"]]
+        skill_effects = [skills.get(st, {}).get("effect", "") for st in ["oshi", "sp", "stage"] if st in skills]
         available_height = panel_y + self.panel_height - y_offset - 10
         effect_font_size = find_consistent_font_size(
             skill_effects, full_width, available_height, FONT_NAME, self._small_font_size,
             header_count=2, header_height=45, spacing=10)
 
-        for skill_type in ["oshi", "sp"]:
+        for skill_type in ["stage", "oshi", "sp"]:
+            if skill_type not in skills:
+                continue
             skill = skills.get(skill_type, {})
             skill_name = skill.get("name", skill_type.upper())
             skill_power = skill_powers.get(skill_type, 0)
-            skill_header = render_text_fit(f"{skill_name} ({skill_power})", full_width, FONT_NAME, self._font_size, (0, 0, 0))
+            if skill_power == 0:
+                skill_header = render_text_fit(skill_name, full_width, FONT_NAME, self._font_size, (0, 0, 0))
+            else:
+                skill_header = render_text_fit(f"{skill_name} ({skill_power})", full_width, FONT_NAME, self._font_size, (0, 0, 0))
             screen.blit(skill_header, (panel_x + 10, y_offset))
             y_offset += 45
 

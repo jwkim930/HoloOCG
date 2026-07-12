@@ -21,6 +21,10 @@
       "sp": {
         "name": "string",
         "effect": "string"
+      },
+      "stage": {
+        "name": "string",
+        "effect": "string"
       }
     },
     "images": [
