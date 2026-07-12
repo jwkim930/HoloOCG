@@ -68,12 +68,6 @@
       "count": 4
     },
     {
-      "id": "hSD01-016",
-      "rarity": "P",
-      "cardset": "PRカード",
-      "count": 4
-    },
-    {
       "id": "hBP03-085",
       "rarity": "S",
       "cardset": "ブースターパック「エリートスパーク」",
@@ -84,6 +78,12 @@
       "rarity": "S",
       "cardset": "ブースターパック「エリートスパーク」",
       "count": 2
+    },
+    {
+      "id": "hSD01-016",
+      "rarity": "P_02",
+      "cardset": "PRカード",
+      "count": 4
     }
   ],
   "cheer": [

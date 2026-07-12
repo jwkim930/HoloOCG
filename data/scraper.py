@@ -397,6 +397,14 @@ def scrape(url: str, mode: Literal['oshi', 'holomem', 'support', 'cheer'], save:
         img_filename = os.path.relpath(os.path.abspath(img_filename), ROOT_DIR)
     result[language]["images"] = [img_filename] * len(result[language]["cardset"])
 
+    # reformat cardset for promotion cards
+    for i in range(len(result[language]["rarities"])):
+        if result[language]["rarities"][i] == "P":
+            img_name = os.path.split(result[language]["images"][i])[-1].replace('_', ' ').strip()
+            suffix = ' '.join(img_name.split()[1:]).strip()
+            suffix = suffix[:suffix.rfind('.')]
+            result[language]["cardset"][i] += f" {suffix}"
+
     if not os.path.isfile(filename):
         with open(filename, 'w', encoding='utf-8') as f:
             f.write(json.dumps(result, indent=2, ensure_ascii=False))
@@ -516,7 +524,7 @@ if __name__ == "__main__":
         path = os.path.join("cards", dirname)
         if not os.path.isdir(path):
             os.makedirs(path)
-    link = "https://hololive-official-cardgame.com/cardlist/?id=1787&keyword=&attribute%5B0%5D=all&expansion_name=hBP07&card_kind%5B0%5D=%E6%8E%A8%E3%81%97%E3%83%9B%E3%83%AD%E3%83%A1%E3%83%B3&rare%5B0%5D=all&bloom_level%5B0%5D=all&parallel%5B0%5D=all&view=image"
+    link = "https://hololive-official-cardgame.com/cardlist/?id=2032&%2Fcardlist%2Fcardsearch_ex=&keyword=&attribute%5B0%5D=all&expansion_name=&card_kind%5B0%5D=all&rare%5B0%5D=P&bloom_level%5B0%5D=all&view=image"
     test_directory = os.getcwd()
-    scrape(link, "oshi")
+    scrape(link, "holomem")
     # scrape_from_list(link, "cheer")
